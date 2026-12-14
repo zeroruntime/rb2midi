@@ -100,7 +100,6 @@ Not tested: Apple Silicon (built, not run); macOS versions other than 15; the no
 - After an output failure, hits arriving before the loop exits still send a note-on (then cleanup silences them)
 - A note-off whose send fails is not retried
 - With two controllers, unplugging the selected one doesn't promote the other until it is replugged
-- Preset test asserts exactly 10 root XML files: adjust if presets are added
 
 ## Project status: complete (2026-12-14)
 
@@ -130,6 +129,7 @@ Optional future work, none of it planned:
 | 2026-12-14 | Phase 4: on-screen test-hit buttons dropped |
 | 2026-12-14 | Phase 4 accepted and committed; live channel change on hardware left unverified (low priority) |
 | 2026-12-14 | Phase 5 accepted (works on another Intel Mac) and committed; project closed |
+| 2026-12-14 | Only `defaults.xml` is tracked in git. The 9 personal presets and `test.xml` stay on disk but are ignored (`/*.xml` except `defaults.xml`). Tests generate their own preset files and check personal presets only when present. Earlier commits still contain the 9 presets |
 | 2026-12-14 | Phase 5: keep the original drum icon; the app must be shareable and self-contained; version B (ad-hoc signed, recipients use "Open Anyway"); identifier `org.rb2midi.RB2Midi`; closing the window keeps it in the menu bar by default; commit authorized after your check |
 
 ## Session log

@@ -203,10 +203,25 @@ class AppModelTestCase: XCTestCase {
     }
 
     /// Copies a repository preset into the temp directory (originals are never written).
-    func copyOfRepoPreset(_ name: String) throws -> URL {
+    /// An exact copy of a file in the repository root (e.g. a local preset).
+    func copyOfRepoFile(_ name: String) throws -> URL {
         let destination = tempDirectory.appendingPathComponent(name)
         try FileManager.default.copyItem(at: Self.repoRoot.appendingPathComponent(name), to: destination)
         return destination
+    }
+
+    /// A preset named `name` in the temp directory, generated from the tracked
+    /// defaults.xml with a different red note, so tests don't need personal presets.
+    func copyOfRepoPreset(_ name: String) throws -> URL {
+        let destination = tempDirectory.appendingPathComponent(name)
+        try writePresetFixture(to: destination)
+        return destination
+    }
+
+    func writePresetFixture(to url: URL) throws {
+        var document = try PresetDocument.load(from: Self.repoRoot.appendingPathComponent("defaults.xml"))
+        try document.setNote(84, for: .red)
+        try document.write(to: url)
     }
 
     /// red=38 (1.0 s), yellow disabled with Note2=2, blue=40, green=42 at zero volume,

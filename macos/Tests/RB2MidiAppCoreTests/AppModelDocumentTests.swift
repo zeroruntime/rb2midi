@@ -72,7 +72,7 @@ final class AppModelDocumentTests: AppModelTestCase {
         preferences.lastPresetPath = url.path
         let model = makeModel()
         XCTAssertNotNil(model.restoreIssue)
-        try FileManager.default.copyItem(at: Self.repoRoot.appendingPathComponent("myset2.xml"), to: url)
+        try writePresetFixture(to: url)
         XCTAssertTrue(model.retryRestore())
         XCTAssertNil(model.restoreIssue)
         XCTAssertEqual(model.documentURL, url)
@@ -92,17 +92,16 @@ final class AppModelDocumentTests: AppModelTestCase {
     // MARK: Corpus
 
     func testRepositoryCorpusOpensWithoutChangingAnything() throws {
-        let names = ["defaults.xml", "myset.xml", "myset2.xml", "myset3.xml", "myset4.xml",
-         "myset4b worship with claves.xml", "myset4b worship.xml", "myset4b.xml",
-         "mysetpraises5.xml", "praisesclap.xml"]
-
-        for name in names {
-            XCTAssertTrue(FileManager.default.fileExists(atPath: Self.repoRoot.appendingPathComponent(name).path),
-                          "missing \(name)")
-        }
+        // Only defaults.xml is tracked; personal presets are checked when present locally.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: Self.repoRoot.appendingPathComponent("defaults.xml").path),
+                      "missing defaults.xml")
+        let names = ["defaults.xml"] + ["myset.xml", "myset2.xml", "myset3.xml", "myset4.xml",
+                                        "myset4b worship with claves.xml", "myset4b worship.xml", "myset4b.xml",
+                                        "mysetpraises5.xml", "praisesclap.xml"]
+            .filter { FileManager.default.fileExists(atPath: Self.repoRoot.appendingPathComponent($0).path) }
         let model = makeModel()
         for name in names {
-            let url = try copyOfRepoPreset(name)
+            let url = try copyOfRepoFile(name)
             let original = try Data(contentsOf: url)
             XCTAssertTrue(model.open(url), name)
             XCTAssertFalse(model.isDirty, name)

@@ -272,7 +272,7 @@ final class AppModelSessionTests: AppModelTestCase {
         XCTAssertNotNil(model.restoreIssue)
         model.start()
         let session = try XCTUnwrap(factory.session)
-        try FileManager.default.copyItem(at: Self.repoRoot.appendingPathComponent("myset2.xml"), to: url)
+        try writePresetFixture(to: url)
         XCTAssertTrue(model.retryRestore())
         XCTAssertEqual(session.presetUpdates.last, model.preset)
         XCTAssertNil(model.restoreIssue)

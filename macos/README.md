@@ -51,7 +51,7 @@ Supply an explicit existing XML preset. From the repository root, for example:
 
 ```sh
 cd macos
-swift run -c release drum-monitor --midi --preset ../mysetpraises5.xml
+swift run -c release drum-monitor --midi --preset ../defaults.xml
 ```
 
 By default, the program publishes a virtual MIDI source named `RB2MIDI`; no

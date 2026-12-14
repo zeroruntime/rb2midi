@@ -89,13 +89,15 @@ final class DrumPresetTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-        let names = ["defaults.xml", "myset.xml", "myset2.xml", "myset3.xml", "myset4.xml",
-         "myset4b worship with claves.xml", "myset4b worship.xml", "myset4b.xml",
-         "mysetpraises5.xml", "praisesclap.xml"]
-        let presetFiles = names.map { repoRoot.appendingPathComponent($0) }
-        for file in presetFiles {
-            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "missing \(file.lastPathComponent)")
-        }
+        // Only defaults.xml is tracked; personal presets are checked when present locally.
+        let personal = ["myset.xml", "myset2.xml", "myset3.xml", "myset4.xml",
+                        "myset4b worship with claves.xml", "myset4b worship.xml", "myset4b.xml",
+                        "mysetpraises5.xml", "praisesclap.xml"]
+            .map { repoRoot.appendingPathComponent($0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        let defaults = repoRoot.appendingPathComponent("defaults.xml")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: defaults.path), "missing defaults.xml")
+        let presetFiles = [defaults] + personal
         for file in presetFiles {
             XCTAssertNoThrow(try DrumPreset.load(from: file), "could not load \(file.lastPathComponent)")
         }

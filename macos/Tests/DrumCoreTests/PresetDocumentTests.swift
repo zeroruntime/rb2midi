@@ -9,15 +9,15 @@ final class PresetDocumentTests: XCTestCase {
     }
 
     private func presetFiles() throws -> [URL] {
-        let names = ["defaults.xml", "myset.xml", "myset2.xml", "myset3.xml", "myset4.xml",
-         "myset4b worship with claves.xml", "myset4b worship.xml", "myset4b.xml",
-         "mysetpraises5.xml", "praisesclap.xml"]
-
-        let urls = names.map { repoRoot.appendingPathComponent($0) }
-        for url in urls {
-            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "missing \(url.lastPathComponent)")
-        }
-        return urls
+        // Only defaults.xml is tracked; personal presets are checked when present locally.
+        let defaults = repoRoot.appendingPathComponent("defaults.xml")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: defaults.path), "missing defaults.xml")
+        let personal = ["myset.xml", "myset2.xml", "myset3.xml", "myset4.xml",
+                        "myset4b worship with claves.xml", "myset4b worship.xml", "myset4b.xml",
+                        "mysetpraises5.xml", "praisesclap.xml"]
+            .map { repoRoot.appendingPathComponent($0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        return [defaults] + personal
     }
 
     private func lines(_ data: Data) -> [String] {
@@ -30,7 +30,7 @@ final class PresetDocumentTests: XCTestCase {
 
     func testAllRepositoryPresetsRoundTripByteIdentically() throws {
         let files = try presetFiles()
-        XCTAssertEqual(files.count, 10, "expected all ten repository XML presets")
+        XCTAssertFalse(files.isEmpty)
         for file in files {
             let original = try Data(contentsOf: file)
             let doc = try PresetDocument.load(from: file)

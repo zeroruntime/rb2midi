@@ -5,3 +5,7 @@
 xcuserdata/
 .vscode/
 dist/
+.zip
+# Personal presets stay local; only the default preset is tracked.
+/*.xml
+!/defaults.xml

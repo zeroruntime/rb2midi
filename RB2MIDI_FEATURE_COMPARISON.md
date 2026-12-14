@@ -21,7 +21,7 @@ with the [current Mac implementation](macos/README.md).
 | Hit-strength sensitivity | Four levels on compatible RB2 kits | Unavailable from your RB1 hardware |
 | Velocity curves | Supported | Dropped (not needed) |
 | Randomize velocity | Supported | Dropped (not needed) |
-| Load presets | Supported | All 10 existing XML files load; primary pad settings only |
+| Load presets | Supported | Original XML presets load (all 10 of your existing files tested); four primary pads edited, other fields kept |
 | Save presets | Supported | Save / Save As; every unedited byte is preserved |
 | Cymbal controls | Supported | Outside the current four-pad scope |
 | Pedal and hi-hat functions | Supported | Excluded because you have no pedal |
