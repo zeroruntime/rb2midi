@@ -10,6 +10,23 @@ Windows program and its MIT license are by its original author; see
 - **Install the ready-made app:** see [docs/INSTALL.md](docs/INSTALL.md).
 - **Project history and status:** see [PROGRESS.md](PROGRESS.md).
 
+## What's not included
+
+This is an unofficial, partial rebuild for one setup, not a complete remake
+of RB2Midi:
+
+- **One controller:** only the Wii Rock Band 1 drum kit (USB `1bad:0005`). Other
+  Rock Band drum models are not supported.
+- **Four pads only:** red, yellow, blue and green. No kick pedal, hi-hat pedal
+  or cymbal controls.
+- **Fixed velocity:** a base velocity scaled by each pad's volume. No velocity
+  curves, no randomization and no hit-strength sensitivity (RB1 pads don't
+  report hit strength).
+- **Adapted interface:** inspired by the original's look, not a faithful copy.
+
+Original presets still open, and saving keeps every setting the app doesn't
+use (pedal, cymbal, velocity curve, and so on) exactly as it was.
+
 ## Command-line tool
 
 `drum-monitor` is a macOS tool for the Harmonix Wii drum controller (USB
