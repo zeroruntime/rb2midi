@@ -1,12 +1,9 @@
 import CoreFoundation
-import CoreMIDI
 import Darwin
 import DrumCore
+import DrumRuntime
 import Foundation
 import IOKit.hid
-
-private let targetVendorID = 0x1bad
-private let targetProductID = 0x0005
 
 private struct Options {
     let duration: TimeInterval?
@@ -133,293 +130,78 @@ private enum CLIError: Error, CustomStringConvertible {
     }
 }
 
-private struct MIDIConfiguration {
-    let preset: DrumPreset
-    let output: CoreMIDIOutput
-    let channel: Int
-    let velocity: Int
-}
-
-private final class MIDIController {
-    private let preset: DrumPreset
-    private let output: CoreMIDIOutput
-    private let baseVelocity: Int
-    private var scheduler: NoteScheduler
-    private var stopHandler: (() -> Void)?
+private final class CLIEventPrinter {
+    private let diagnostic: Bool
     private let timestampFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
 
-    init(preset: DrumPreset, output: CoreMIDIOutput, channel: Int, velocity: Int) throws {
-        self.preset = preset
-        self.output = output
-        baseVelocity = velocity
-        scheduler = try NoteScheduler(channel: channel)
-    }
+    init(diagnostic: Bool) { self.diagnostic = diagnostic }
 
-    func printConfiguration() {
-        print("MIDI output=\(quoted(output.outputName)) channel=\(scheduler.channel) fixedVelocity=\(baseVelocity)")
-        for pad in DrumPad.allCases {
-            let mapping = preset[pad]
-            let noteText = mapping.note.map(String.init) ?? "disabled"
-            let velocityText = mapping.midiVelocity(baseVelocity: baseVelocity).map(String.init) ?? "silent"
-            print("  \(pad.displayName): note=\(noteText) noteLengthNormalized=\(mapping.noteLengthNormalized) noteVolume=\(mapping.noteVolume) velocity=\(velocityText)")
+    func handle(_ event: DrumSessionEvent) {
+        switch event {
+        case .hid(let event): handle(event)
+        case .midi(let event): handle(event)
+        case .captureSummary(let summary):
+            guard diagnostic else { return }
+            print("capture summary: connected devices=\(summary.connectedDevices), raw reports received=\(summary.rawReportsReceived), changed reports printed=\(summary.rawReportsChanged), changed element values=\(summary.elementValueChanges)")
+            if summary.rawReportsReceived == 0 && summary.elementValueChanges == 0 { print("no input received during capture") }
         }
     }
 
-    func hit(_ pad: DrumPad, at timestamp: TimeInterval) {
-        let mapping = preset[pad]
-        guard let note = mapping.note,
-              let velocity = mapping.midiVelocity(baseVelocity: baseVelocity) else {
-            print("[\(timestampText())] pad=\(pad.displayName) disabled")
-            return
-        }
-
-        let duration = DrumCore.noteDurationSeconds(forNormalizedLength: mapping.noteLengthNormalized)
-        do {
-            let events = try scheduler.trigger(note: note,
-                                               velocity: velocity,
-                                               duration: duration,
-                                               at: timestamp)
-            print("[\(timestampText())] pad=\(pad.displayName) note=\(note) velocity=\(velocity) duration=\(String(format: "%.3f", duration))s")
-            send(events)
-        } catch {
-            reportOutputFailure(error)
-        }
-    }
-
-    func poll(at timestamp: TimeInterval) {
-        send(scheduler.advance(to: timestamp))
-    }
-
-    func disconnect() {
-        send(scheduler.silenceAll())
-    }
-
-    func stop() {
-        send(scheduler.silenceAll())
-    }
-
-    var hasFailed: Bool { failureWasReported }
-    private var failureWasReported = false
-
-    func setStopHandler(_ handler: @escaping () -> Void) { stopHandler = handler }
-
-    private func send(_ events: [ScheduledMIDIEvent]) {
-        do {
-            try MIDIEventDelivery.sendBestEffort(events, using: output.send)
-        } catch {
-            reportOutputFailure(error)
-            let remainingOffs = scheduler.silenceAll()
-            try? MIDIEventDelivery.sendBestEffort(remainingOffs, using: output.send)
-        }
-    }
-
-    private func reportOutputFailure(_ error: Error) {
-        guard !failureWasReported else { return }
-        failureWasReported = true
-        fputs("MIDI output stopped: \(error)\n", stderr)
-        stopHandler?()
-    }
-
-    private func timestampText() -> String { timestampFormatter.string(from: Date()) }
-}
-
-private final class DrumMonitor {
-    private let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
-    private let midi: MIDIController?
-    private let timestampFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter
-    }()
-    private var lastReportByDevice: [UInt: Data] = [:]
-    private var lastValueByElement: [String: Int] = [:]
-    private var connectedDeviceKeys: Set<UInt> = []
-    private var midiDecoder = DrumDecoder()
-    private var selectedMIDIDeviceKey: UInt?
-    private var rawReportsReceived = 0
-    private var rawReportsChanged = 0
-    private var elementValueChanges = 0
-    private(set) var stopRequested = false
-    private var managerOpened = false
-
-    init(midi: MIDIController?) {
-        self.midi = midi
-        midi?.setStopHandler { [weak self] in self?.stopRequested = true }
-    }
-
-    func start() -> IOReturn {
-        let matching: [String: Any] = [
-            kIOHIDVendorIDKey as String: NSNumber(value: targetVendorID),
-            kIOHIDProductIDKey as String: NSNumber(value: targetProductID)
-        ]
-        let context = Unmanaged.passUnretained(self).toOpaque()
-
-        IOHIDManagerSetDeviceMatching(manager, matching as CFDictionary)
-        IOHIDManagerRegisterDeviceMatchingCallback(manager, { context, result, _, device in
-            guard let context else { return }
-            Unmanaged<DrumMonitor>.fromOpaque(context).takeUnretainedValue()
-                .deviceMatched(device, result: result)
-        }, context)
-        IOHIDManagerRegisterDeviceRemovalCallback(manager, { context, result, _, device in
-            guard let context else { return }
-            Unmanaged<DrumMonitor>.fromOpaque(context).takeUnretainedValue()
-                .deviceRemoved(device, result: result)
-        }, context)
-        IOHIDManagerRegisterInputReportCallback(manager, { context, result, sender, type, reportID, report, reportLength in
-            guard let context else { return }
-            Unmanaged<DrumMonitor>.fromOpaque(context).takeUnretainedValue()
-                .inputReport(result: result, sender: sender, type: type, reportID: reportID, report: report, length: reportLength)
-        }, context)
-        IOHIDManagerRegisterInputValueCallback(manager, { context, result, _, value in
-            guard let context else { return }
-            Unmanaged<DrumMonitor>.fromOpaque(context).takeUnretainedValue()
-                .inputValue(result: result, value: value)
-        }, context)
-
-        IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
-        let status = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        managerOpened = status == kIOReturnSuccess
-        if status == kIOReturnSuccess, midi != nil { midi?.printConfiguration() }
-        return status
-    }
-
-    func deviceMatched(_ device: IOHIDDevice, result: IOReturn) {
-        let key = deviceKey(device)
-        connectedDeviceKeys.insert(key)
-        let product = stringProperty(device, kIOHIDProductKey) ?? "unknown"
-        let manufacturer = stringProperty(device, kIOHIDManufacturerKey) ?? "unknown"
-        print("[\(timestamp())] connected product=\(quoted(product)) manufacturer=\(quoted(manufacturer)) vendor=0x\(String(targetVendorID, radix: 16)) productID=0x\(String(targetProductID, radix: 16)) status=\(statusText(result))")
-        if midi != nil {
-            if selectedMIDIDeviceKey == nil {
-                selectedMIDIDeviceKey = key
-                midiDecoder.reset()
-                print("MIDI input selected from first matching controller")
-            } else if selectedMIDIDeviceKey != key {
-                print("MIDI input ignored: this process uses the first matching controller only")
-            }
-        } else {
-            printElementMetadata(for: device)
-        }
-    }
-
-    func deviceRemoved(_ device: IOHIDDevice, result: IOReturn) {
-        let key = deviceKey(device)
-        connectedDeviceKeys.remove(key)
-        lastReportByDevice.removeValue(forKey: key)
-        lastValueByElement = lastValueByElement.filter { !$0.key.hasPrefix("\(key):") }
-        if selectedMIDIDeviceKey == key {
-            midiDecoder.reset()
-            midi?.disconnect()
-            selectedMIDIDeviceKey = nil
-        }
-        print("[\(timestamp())] disconnected status=\(statusText(result))")
-    }
-
-    func inputReport(result: IOReturn,
-                     sender: UnsafeMutableRawPointer?,
-                     type: IOHIDReportType,
-                     reportID: UInt32,
-                     report: UnsafeMutablePointer<UInt8>,
-                     length: CFIndex) {
-        guard result == kIOReturnSuccess, length > 0 else {
-            if midi == nil { print("[\(timestamp())] input report error status=\(statusText(result))") }
-            return
-        }
-
-        rawReportsReceived += 1
-        let bytes = Data(bytes: report, count: Int(length))
-        let key = sender.map { UInt(bitPattern: $0) } ?? 0
-        if let midi {
-            guard key == selectedMIDIDeviceKey else { return }
-            let hits = midiDecoder.consume(reportID: reportID, bytes: Array(bytes))
-            for pad in hits { midi.hit(pad, at: ProcessInfo.processInfo.systemUptime) }
-            return
-        }
-
-        guard lastReportByDevice[key] != bytes else { return }
-        lastReportByDevice[key] = bytes
-        rawReportsChanged += 1
-        let hexBytes = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
-        print("[\(timestamp())] report type=\(type) id=0x\(String(reportID, radix: 16)) length=\(length) bytes=\(hexBytes)")
-    }
-
-    func inputValue(result: IOReturn, value: IOHIDValue) {
-        guard result == kIOReturnSuccess else {
-            if midi == nil { print("[\(timestamp())] input value error status=\(statusText(result))") }
-            return
-        }
-
-        guard midi == nil else { return }
-        let element = IOHIDValueGetElement(value)
-        let device = IOHIDElementGetDevice(element)
-        let key = "\(deviceKey(device)):\(IOHIDElementGetCookie(element))"
-        let integerValue = Int(IOHIDValueGetIntegerValue(value))
-        guard lastValueByElement[key] != integerValue else { return }
-
-        lastValueByElement[key] = integerValue
-        elementValueChanges += 1
-        print("[\(timestamp())] value type=\(IOHIDElementGetType(element)) usagePage=0x\(String(IOHIDElementGetUsagePage(element), radix: 16)) usage=0x\(String(IOHIDElementGetUsage(element), radix: 16)) cookie=\(IOHIDElementGetCookie(element)) reportID=\(IOHIDElementGetReportID(element)) value=\(integerValue)")
-    }
-
-    func run(until deadline: Date?) {
-        let pollInterval: TimeInterval = midi == nil ? 0.25 : 0.005
-        while !stopRequested && (deadline.map { Date() < $0 } ?? true) {
-            if let midi { midi.poll(at: ProcessInfo.processInfo.systemUptime) }
-            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: pollInterval))
-        }
-    }
-
-    func stop() {
-        guard !stopRequested || managerOpened else { return }
-        stopRequested = true
-        midi?.stop()
-        IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
-        if managerOpened {
-            let status = IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-            if status != kIOReturnSuccess { print("close status=\(statusText(status))") }
-            managerOpened = false
-        }
-        if midi == nil { printSummary() }
-    }
-
-    private func printElementMetadata(for device: IOHIDDevice) {
-        guard let rawElements = IOHIDDeviceCopyMatchingElements(device, nil, IOOptionBits(kIOHIDOptionsTypeNone)),
-              let elements = rawElements as? [IOHIDElement] else {
+    private func handle(_ event: DrumHIDEvent) {
+        switch event {
+        case .deviceConnected(let product, let manufacturer, let status):
+            print("[\(timestamp())] connected product=\(quoted(product ?? "unknown")) manufacturer=\(quoted(manufacturer ?? "unknown")) vendor=0x\(String(DrumHIDInput.vendorID, radix: 16)) productID=0x\(String(DrumHIDInput.productID, radix: 16)) status=\(statusText(status))")
+        case .midiInputSelected:
+            print("MIDI input selected from first matching controller")
+        case .midiInputIgnored:
+            print("MIDI input ignored: this process uses the first matching controller only")
+        case .elementMetadata(nil):
             print("input elements unavailable")
-            return
-        }
-
-        let inputElements = elements.filter { element in
-            let type = IOHIDElementGetType(element)
-            return type == kIOHIDElementTypeInput_Misc ||
-                type == kIOHIDElementTypeInput_Button ||
-                type == kIOHIDElementTypeInput_Axis ||
-                type == kIOHIDElementTypeInput_ScanCodes
-        }
-        print("input elements=\(inputElements.count)")
-        for element in inputElements {
-            print("  element type=\(IOHIDElementGetType(element)) usagePage=0x\(String(IOHIDElementGetUsagePage(element), radix: 16)) usage=0x\(String(IOHIDElementGetUsage(element), radix: 16)) cookie=\(IOHIDElementGetCookie(element)) reportID=\(IOHIDElementGetReportID(element)) logical=\(IOHIDElementGetLogicalMin(element))...\(IOHIDElementGetLogicalMax(element))")
+        case .elementMetadata(let elements?):
+            print("input elements=\(elements.count)")
+            for element in elements {
+                print("  element type=\(element.type) usagePage=0x\(String(element.usagePage, radix: 16)) usage=0x\(String(element.usage, radix: 16)) cookie=\(element.cookie) reportID=\(element.reportID) logical=\(element.logicalMin)...\(element.logicalMax)")
+            }
+        case .deviceDisconnected(let status):
+            print("[\(timestamp())] disconnected status=\(statusText(status))")
+        case .inputReportError(let status):
+            print("[\(timestamp())] input report error status=\(statusText(status))")
+        case .inputReport(let type, let reportID, let length, let bytes):
+            let hexBytes = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+            print("[\(timestamp())] report type=\(type) id=0x\(String(reportID, radix: 16)) length=\(length) bytes=\(hexBytes)")
+        case .inputValueError(let status):
+            print("[\(timestamp())] input value error status=\(statusText(status))")
+        case .elementValueChanged(let element, let value):
+            print("[\(timestamp())] value type=\(element.type) usagePage=0x\(String(element.usagePage, radix: 16)) usage=0x\(String(element.usage, radix: 16)) cookie=\(element.cookie) reportID=\(element.reportID) value=\(value)")
+        case .closeFailed(let status):
+            print("close status=\(statusText(status))")
         }
     }
 
-    private func printSummary() {
-        print("capture summary: connected devices=\(connectedDeviceKeys.count), raw reports received=\(rawReportsReceived), changed reports printed=\(rawReportsChanged), changed element values=\(elementValueChanges)")
-        if rawReportsReceived == 0 && elementValueChanges == 0 { print("no input received during capture") }
+    private func handle(_ event: MIDIEngineEvent) {
+        switch event {
+        case .configuration(let configuration):
+            print("MIDI output=\(quoted(configuration.outputName)) channel=\(configuration.channel) fixedVelocity=\(configuration.baseVelocity)")
+            for pad in DrumPad.allCases {
+                let mapping = configuration.preset[pad]
+                let noteText = mapping.note.map(String.init) ?? "disabled"
+                let velocityText = mapping.midiVelocity(baseVelocity: configuration.baseVelocity).map(String.init) ?? "silent"
+                print("  \(pad.displayName): note=\(noteText) noteLengthNormalized=\(mapping.noteLengthNormalized) noteVolume=\(mapping.noteVolume) velocity=\(velocityText)")
+            }
+        case .hit(let pad, let note, let velocity, let duration):
+            print("[\(timestamp())] pad=\(pad.displayName) note=\(note) velocity=\(velocity) duration=\(String(format: "%.3f", duration))s")
+        case .padDisabled(let pad):
+            print("[\(timestamp())] pad=\(pad.displayName) disabled")
+        case .outputFailed(let error):
+            fputs("MIDI output stopped: \(error)\n", stderr)
+        }
     }
 
     private func timestamp() -> String { timestampFormatter.string(from: Date()) }
-
-    private func deviceKey(_ device: IOHIDDevice) -> UInt {
-        UInt(bitPattern: Unmanaged.passUnretained(device).toOpaque())
-    }
-
-    private func stringProperty(_ device: IOHIDDevice, _ key: String) -> String? {
-        IOHIDDeviceGetProperty(device, key as CFString) as? String
-    }
 }
 
 private func quoted(_ value: String) -> String {
@@ -468,32 +250,24 @@ private func run() throws {
     if options.help { print(usage); return }
     if options.listOutputs { listMIDIOutputs(); return }
 
-    let preset: DrumPreset?
-    let output: CoreMIDIOutput?
-    let midiController: MIDIController?
+    let engine: MIDIEngine?
     if options.midi, let presetPath = options.presetPath {
-        let loadedPreset = try DrumPreset.load(from: URL(fileURLWithPath: presetPath))
+        let preset = try DrumPreset.load(from: URL(fileURLWithPath: presetPath))
         let midiOutput = try makeMIDIOutput(named: options.outputName)
-        let controller = try MIDIController(preset: loadedPreset,
-                                             output: midiOutput,
-                                             channel: options.channel,
-                                             velocity: options.velocity)
-        preset = loadedPreset
-        output = midiOutput
-        midiController = controller
+        engine = try MIDIEngine(preset: preset,
+                                output: midiOutput,
+                                channel: options.channel,
+                                velocity: options.velocity)
     } else {
-        preset = nil
-        output = nil
-        midiController = nil
+        engine = nil
     }
-    _ = preset
-    let monitor = DrumMonitor(midi: midiController)
-    defer {
-        monitor.stop()
-        output?.close()
-    }
+    let printer = CLIEventPrinter(diagnostic: engine == nil)
+    let session = DrumSession(engine: engine)
+    session.eventHandler = printer.handle
+    // stop() silences active notes before it closes the MIDI output.
+    defer { session.stop() }
 
-    let status = monitor.start()
+    let status = session.start()
     guard status == kIOReturnSuccess else { throw CLIError.hidOpen(status) }
     if options.midi {
         print("Listening for Harmonix Wii drum controller (USB 1bad:0005) and sending MIDI. Ctrl-C stops capture.")
@@ -503,14 +277,17 @@ private func run() throws {
 
     signal(SIGINT, SIG_IGN)
     let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-    interrupt.setEventHandler { monitor.stop() }
+    interrupt.setEventHandler { session.stop() }
     interrupt.resume()
     defer { interrupt.cancel() }
 
     let deadline = options.duration.map { Date(timeIntervalSinceNow: $0) }
-    monitor.run(until: deadline)
-    monitor.stop()
-    if midiController?.hasFailed == true { throw CLIError.midiOutputFailed }
+    let loopInterval: TimeInterval = engine == nil ? 0.25 : DrumSession.defaultPollInterval
+    while !session.stopRequested && (deadline.map { Date() < $0 } ?? true) {
+        RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: loopInterval))
+    }
+    session.stop()
+    if session.hasFailed { throw CLIError.midiOutputFailed }
 }
 
 do {

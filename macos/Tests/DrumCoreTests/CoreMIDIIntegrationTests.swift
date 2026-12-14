@@ -15,8 +15,6 @@ final class CoreMIDIIntegrationTests: XCTestCase {
         XCTAssertEqual(MIDIClientCreate("RB2MIDI Smoke Receiver" as CFString, nil, nil, &client), noErr)
         defer { MIDIClientDispose(client) }
 
-        let receivedTwice = expectation(description: "receiver gets note-on and note-off")
-        receivedTwice.expectedFulfillmentCount = 2
         let lock = NSLock()
         var messages: [[UInt8]] = []
         var inputPort: MIDIPortRef = 0
@@ -33,23 +31,52 @@ final class CoreMIDIIntegrationTests: XCTestCase {
                 lock.lock()
                 messages.append(bytes)
                 lock.unlock()
-                receivedTwice.fulfill()
                 packet = UnsafeMutablePointer(mutating: MIDIPacketNext(UnsafePointer(packet)))
             }
         }, noErr)
         defer { if inputPort != 0 { MIDIPortDispose(inputPort) } }
         XCTAssertEqual(MIDIPortConnectSource(inputPort, endpoint, nil), noErr)
 
+        // CoreMIDI connects sources asynchronously; probe until the receiver sees traffic.
         var scheduler = try NoteScheduler(channel: 1)
+        let probeDeadline = Date().addingTimeInterval(3)
+        var connected = false
+        while !connected && Date() < probeDeadline {
+            for event in try scheduler.trigger(note: 1, velocity: 1, duration: 0.001, at: 0) {
+                try output.send(event)
+            }
+            for event in scheduler.advance(to: 0.002) { try output.send(event) }
+            CFRunLoopRunInMode(.defaultMode, 0.05, false)
+            lock.lock()
+            connected = !messages.isEmpty
+            lock.unlock()
+        }
+        XCTAssertTrue(connected, "CoreMIDI receiver never saw the probe message")
+        // Let any in-flight probe packets land, then discard them.
+        CFRunLoopRunInMode(.defaultMode, 0.2, false)
+        lock.lock()
+        messages.removeAll()
+        lock.unlock()
+        scheduler = try NoteScheduler(channel: 1)
         for event in try scheduler.trigger(note: 60, velocity: 100, duration: 0.01, at: 0) {
             try output.send(event)
         }
         for event in scheduler.advance(to: 0.02) { try output.send(event) }
-        wait(for: [receivedTwice], timeout: 5)
 
+        // CoreMIDI may coalesce both messages into one packet, so compare the byte stream.
+        let deliveryDeadline = Date().addingTimeInterval(5)
+        var deliveredBytes: [UInt8] = []
+        repeat {
+            CFRunLoopRunInMode(.defaultMode, 0.02, false)
+            lock.lock()
+            deliveredBytes = messages.flatMap { $0 }
+            lock.unlock()
+        } while deliveredBytes.count < 6 && Date() < deliveryDeadline
+        // Allow any unexpected extra bytes to arrive before asserting exact equality.
+        CFRunLoopRunInMode(.defaultMode, 0.1, false)
         lock.lock()
-        let deliveredMessages = messages
+        deliveredBytes = messages.flatMap { $0 }
         lock.unlock()
-        XCTAssertEqual(deliveredMessages, [[0x90, 60, 100], [0x80, 60, 0]])
+        XCTAssertEqual(deliveredBytes, [0x90, 60, 100, 0x80, 60, 0])
     }
 }

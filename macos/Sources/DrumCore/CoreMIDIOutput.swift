@@ -27,7 +27,7 @@ public enum CoreMIDIOutputError: Error, CustomStringConvertible {
 
 /// Sends three-byte MIDI 1.0 messages either through a virtual source or to an
 /// existing MIDI destination. It owns and disposes all CoreMIDI objects.
-public final class CoreMIDIOutput {
+public final class CoreMIDIOutput: MIDIOutputPort {
     private var client: MIDIClientRef = 0
     private var outputPort: MIDIPortRef = 0
     private var source: MIDIEndpointRef = 0

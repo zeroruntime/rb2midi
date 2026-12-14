@@ -81,9 +81,21 @@ was verified. The RB1 controller differs from later RB2 hardware; the
 [hardware protocol notes](https://github.com/TheNathannator/PlasticBand/blob/main/Docs/Instruments/4-Lane%20Drums/PS3%20and%20Wii.md)
 identify Wii `1bad:0005` as RB1 and `1bad:3110` as RB2 and later.
 
+## Code layout
+
+- `DrumCore`: decoding, preset loading, `PresetDocument` (lossless editing and
+  saving: only the edited `Note1`/`NoteLength1`/`NoteVolume1` values change,
+  every other byte of the XML is kept), note scheduling, CoreMIDI output.
+- `DrumRuntime`: shared HID + MIDI lifecycle (`DrumSession`, `MIDIEngine`,
+  `DrumHIDInput`) used by the CLI and the upcoming Mac app. `DrumSession.stop()`
+  silences active notes before closing MIDI output.
+- `DrumMonitor`: the `drum-monitor` command-line wrapper.
+
 ## Tests
 
-The pure unit suite is `DrumCoreTests.swift` in `Tests/DrumCoreTests`.
+Unit suites: `Tests/DrumCoreTests` (decoder, presets, `PresetDocument`,
+scheduler, delivery) and `Tests/DrumRuntimeTests` (engine, session shutdown
+order, device selection). Run all with `swift test --package-path macos`.
 `CoreMIDIIntegrationTests.swift` is gated; to verify delivery from a virtual
 source into a live CoreMIDI receiver, run:
 
