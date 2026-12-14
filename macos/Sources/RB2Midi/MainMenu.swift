@@ -106,7 +106,6 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             channelMenu.addItem(item("Channel \(channel)", #selector(chooseChannel(_:)), tag: channel))
         }
         channelMenu.addItem(.separator())
-        channelMenu.addItem(lockedNote())
         channelMenu.delegate = self
     }
 
@@ -130,16 +129,6 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     }
 
     private static let statusTag = 9_001
-    private static let lockedTag = 9_002
-
-    private func lockedNote() -> NSMenuItem {
-        let note = NSMenuItem(title: "Stop the session to change routing", action: nil, keyEquivalent: "")
-        note.tag = Self.lockedTag
-        note.isEnabled = false
-        note.isHidden = true
-        return note
-    }
-
     private func buildOutputMenu() {
         outputMenu.removeAllItems()
         model.refreshDestinations()
@@ -173,8 +162,6 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
         velocity.submenu = velocityMenu
         outputMenu.addItem(velocity)
-        outputMenu.addItem(lockedNote())
-        outputMenu.items.last?.isHidden = !model.routingLocked
     }
 
     private func windowMenu() -> NSMenu {
@@ -209,9 +196,6 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
                 status.title = "Status: \(model.sessionState.title)"
             }
         }
-        if menu === channelMenu || menu === outputMenu {
-            menu.item(withTag: Self.lockedTag)?.isHidden = !model.routingLocked
-        }
     }
 
     // MARK: Validation
@@ -219,19 +203,19 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(newDocument), #selector(openDocument), #selector(openRecent(_:)):
-            return !model.routingLocked
+            return true
         case #selector(clearRecent):
             return !model.recentFiles.isEmpty
         case #selector(chooseChannel(_:)):
             menuItem.state = model.channel == menuItem.tag ? .on : .off
-            return !model.routingLocked
+            return true
         case #selector(chooseOutput(_:)):
             let value = menuItem.representedObject as? String
             menuItem.state = value == model.output.storageValue ? .on : .off
-            return !model.routingLocked
+            return true
         case #selector(chooseVelocity(_:)):
             menuItem.state = model.baseVelocity == menuItem.tag ? .on : .off
-            return !model.routingLocked
+            return true
         case #selector(startSession):
             return !model.isRunning
         case #selector(stopSession):
@@ -293,7 +277,8 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         virtual source \u{201C}RB2MIDI\u{201D}; enable it as a MIDI input in your DAW.
 
         Click a pad button to edit it (this does not send a note). Note, Volume, and Length edits apply to \
-        later hits while running. Output, channel, fixed velocity, and switching presets require Stop.
+        later hits while running. Output, channel, fixed velocity, and preset changes also apply while running; \
+        sounding notes are silenced on the old output or channel first.
 
         Note names use MIDI 60 = C3. Volume scales the fixed base velocity; the controller does not report \
         hit strength. Knobs and faders: drag, or focus and use the arrow keys; hold Option for fine steps.

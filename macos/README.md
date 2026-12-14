@@ -20,9 +20,12 @@ swift run --package-path macos RB2Midi
 - File menu: New (from the defaults template), Open, Open Recent, Save and
   Save As. Saving only changes the edited values and keeps every other byte
   of the XML. You're asked to Save, Discard or Cancel before losing edits.
-- Pad edits apply live while running. Changing or disabling a pad's note
-  silences its old note first. The output, channel, base velocity and preset
-  switching are locked while running.
+- Everything applies live while running, without reconnecting the
+  controller. Changing or disabling a pad's note silences its old note first.
+  Changing the channel or output silences sounding notes on the old one, then
+  switches; if the new output can't be opened, the old one keeps working.
+  Switching presets applies to the next hit (Save/Discard/Cancel still asks
+  first).
 - Starts Stopped and restores the last preset, output, channel, velocity and
   selected pad.
 - Launched from Terminal it uses Terminal's Input Monitoring permission. If

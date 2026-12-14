@@ -47,9 +47,6 @@ struct SessionBar: View {
                     if !model.outputIsAvailable {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
                     }
-                    if model.routingLocked {
-                        Image(systemName: "lock.fill").font(.system(size: 9))
-                    }
                     Text(model.routingSummary).lineLimit(1).truncationMode(.middle)
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                 }
@@ -61,7 +58,7 @@ struct SessionBar: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.22), lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .help(model.routingLocked ? AppModel.lockedExplanation : "MIDI output, channel, and fixed velocity")
+            .help("MIDI output, channel, and fixed velocity")
             .accessibilityLabel("Routing: \(model.routingSummary)")
             .popover(isPresented: $showingRouting, arrowEdge: .bottom) {
                 RoutingPopover().environmentObject(model)
@@ -104,7 +101,7 @@ struct StartStopButtonStyle: ButtonStyle {
     }
 }
 
-/// Output, channel, and fixed base velocity. Locked while running.
+/// Output, channel, and fixed base velocity. Changes apply live while running.
 struct RoutingPopover: View {
     @EnvironmentObject private var model: AppModel
     @State private var velocityText = ""
@@ -150,14 +147,7 @@ struct RoutingPopover: View {
             }
             Text("Each pad's volume scales this velocity.")
                 .font(.system(size: 10)).foregroundColor(Theme.secondaryLabel)
-            if model.routingLocked {
-                Label(AppModel.lockedExplanation, systemImage: "lock.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(Color(red: 1, green: 0.8, blue: 0.45))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
-        .disabledRouting(model.routingLocked)
         .padding(14)
         .frame(width: 300)
         .background(LinearGradient(colors: [Theme.panelTop, Theme.panelBottom], startPoint: .top, endPoint: .bottom))
@@ -187,13 +177,5 @@ struct RoutingPopover: View {
     private func commitVelocity() {
         if let value = Int(velocityText.trimmingCharacters(in: .whitespaces)) { model.setBaseVelocity(value) }
         velocityText = "\(model.baseVelocity)"
-    }
-}
-
-private extension View {
-    /// Disables the routing controls but keeps the explanation readable.
-    @ViewBuilder
-    func disabledRouting(_ locked: Bool) -> some View {
-        self.environment(\.isEnabled, !locked)
     }
 }

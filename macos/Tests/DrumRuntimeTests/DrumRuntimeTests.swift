@@ -251,6 +251,81 @@ final class MIDIEngineTests: XCTestCase {
         XCTAssertEqual(output.log, [.sent(on(38)), .sent(off(38)), .closed])
         XCTAssertEqual(engine.preset[.red].note, 50)
     }
+
+    // MARK: Live routing changes
+
+    private func ev(_ kind: MIDIEventKind, _ note: UInt8, channel: UInt8, _ velocity: UInt8 = 100) -> ScheduledMIDIEvent {
+        ScheduledMIDIEvent(kind: kind, channel: channel, note: note, velocity: kind == .noteOn ? velocity : 0)
+    }
+
+    func testBaseVelocityChangeSendsNothingAndAffectsLaterHits() throws {
+        engine.hit(.red, at: 0)
+        try engine.reconfigure(output: nil, channel: 10, baseVelocity: 64)
+        XCTAssertEqual(output.attempted, [on(38)])
+        engine.hit(.blue, at: 0.1)
+        XCTAssertEqual(output.attempted, [on(38), on(40, 64)])
+        XCTAssertEqual(engine.configuration.baseVelocity, 64)
+        engine.poll(at: 1.1)
+        XCTAssertEqual(engine.activeNoteNumbers, [])
+    }
+
+    func testChannelChangeSilencesOnOldChannelThenUsesNewChannel() throws {
+        engine.hit(.red, at: 0)
+        engine.hit(.blue, at: 0)
+        try engine.reconfigure(output: nil, channel: 2, baseVelocity: 100)
+        XCTAssertEqual(output.attempted, [on(38), on(40), off(38), off(40)])
+        engine.hit(.red, at: 0.5)
+        engine.poll(at: 1.5)
+        XCTAssertEqual(Array(output.attempted.suffix(2)),
+                       [ev(.noteOn, 38, channel: 2), ev(.noteOff, 38, channel: 2)])
+        XCTAssertEqual(engine.configuration.channel, 2)
+        XCTAssertFalse(output.log.contains(.closed))
+    }
+
+    func testOutputSwitchSilencesOldThenClosesItAndSendsToNew() throws {
+        let newOutput = FakeMIDIOutput()
+        engine.hit(.red, at: 0)
+        try engine.reconfigure(output: newOutput, channel: 10, baseVelocity: 100)
+        XCTAssertEqual(output.log, [.sent(on(38)), .sent(off(38)), .closed])
+        engine.hit(.blue, at: 0.1)
+        engine.poll(at: 1.1)
+        XCTAssertEqual(newOutput.log, [.sent(on(40)), .sent(off(40))])
+        engine.silenceAll()
+        engine.close()
+        XCTAssertEqual(newOutput.log.last, .closed)
+        XCTAssertEqual(output.log.filter { $0 == .closed }.count, 1)
+    }
+
+    func testInvalidReconfigureThrowsAndChangesNothing() {
+        let newOutput = FakeMIDIOutput()
+        engine.hit(.red, at: 0)
+        XCTAssertThrowsError(try engine.reconfigure(output: newOutput, channel: 17, baseVelocity: 100))
+        XCTAssertThrowsError(try engine.reconfigure(output: newOutput, channel: 1, baseVelocity: 0))
+        XCTAssertEqual(output.log, [.sent(on(38))])
+        XCTAssertTrue(newOutput.log.isEmpty, "caller keeps ownership on a validation error")
+        XCTAssertEqual(engine.configuration.channel, 10)
+        XCTAssertEqual(engine.configuration.baseVelocity, 100)
+    }
+
+    func testSilenceFailureDuringSwitchKeepsOldOutputAndClosesNewOne() throws {
+        let newOutput = FakeMIDIOutput()
+        engine.hit(.red, at: 0)
+        output.failingAttempts = [1]
+        try engine.reconfigure(output: newOutput, channel: 10, baseVelocity: 100)
+        XCTAssertTrue(engine.hasFailed)
+        XCTAssertEqual(stopCount, 1)
+        XCTAssertEqual(newOutput.log, [.closed])
+        XCTAssertFalse(output.log.contains(.closed), "the session's ordered stop closes it")
+        XCTAssertEqual(engine.outputName, output.outputName)
+    }
+
+    func testReconfigureAfterCloseOnlyClosesNewOutput() throws {
+        let newOutput = FakeMIDIOutput()
+        engine.close()
+        try engine.reconfigure(output: newOutput, channel: 3, baseVelocity: 50)
+        XCTAssertEqual(newOutput.log, [.closed])
+        XCTAssertEqual(output.log, [.closed])
+    }
 }
 
 final class DrumSessionTests: XCTestCase {

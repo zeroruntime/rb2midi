@@ -51,6 +51,8 @@ public protocol PadSession: AnyObject {
     /// Ordered, idempotent: silence notes, close input, close output.
     func stop()
     func updatePreset(_ preset: DrumPreset)
+    /// Live routing change. The caller keeps ownership of `output` when this throws.
+    func reconfigure(output: (any MIDIOutputPort)?, channel: Int, baseVelocity: Int) throws
 }
 
 extension DrumSession: PadSession {}
@@ -58,6 +60,8 @@ extension DrumSession: PadSession {}
 public protocol PadSessionFactory {
     /// Names of the currently available MIDI destinations.
     func destinationNames() -> [String]
+    /// Opens an output for the selection. Throws when it cannot be opened.
+    func makeOutput(_ selection: OutputSelection) throws -> any MIDIOutputPort
     /// Creates (but does not start) a session. Throws when the output cannot be opened.
     func makeSession(preset: DrumPreset, configuration: SessionConfiguration) throws -> PadSession
 }
@@ -88,17 +92,20 @@ public struct LiveSessionFactory: PadSessionFactory {
         CoreMIDIOutput.destinations().map(\.name)
     }
 
-    public func makeSession(preset: DrumPreset, configuration: SessionConfiguration) throws -> PadSession {
-        let output: CoreMIDIOutput
-        switch configuration.output {
+    public func makeOutput(_ selection: OutputSelection) throws -> any MIDIOutputPort {
+        switch selection {
         case .virtualSource:
-            output = try CoreMIDIOutput(virtualSourceNamed: OutputSelection.virtualSourceName)
+            return try CoreMIDIOutput(virtualSourceNamed: OutputSelection.virtualSourceName)
         case .destination(let name):
             let matches = CoreMIDIOutput.destinations().filter { $0.name == name }
             guard let destination = matches.first else { throw SessionFactoryError.destinationUnavailable(name) }
             guard matches.count == 1 else { throw SessionFactoryError.destinationAmbiguous(name, matches.count) }
-            output = try CoreMIDIOutput(destination: destination)
+            return try CoreMIDIOutput(destination: destination)
         }
+    }
+
+    public func makeSession(preset: DrumPreset, configuration: SessionConfiguration) throws -> PadSession {
+        let output = try makeOutput(configuration.output)
         do {
             let engine = try MIDIEngine(preset: preset,
                                         output: output,

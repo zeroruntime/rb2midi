@@ -83,6 +83,16 @@ public final class DrumSession {
         engine?.updatePreset(preset)
     }
 
+    /// Live routing change; see `MIDIEngine.reconfigure`. In diagnostic mode
+    /// `newOutput` is closed and nothing else happens.
+    public func reconfigure(output newOutput: (any MIDIOutputPort)?, channel: Int, baseVelocity: Int) throws {
+        guard let engine else {
+            newOutput?.close()
+            return
+        }
+        try engine.reconfigure(output: newOutput, channel: channel, baseVelocity: baseVelocity)
+    }
+
     /// Sends note-offs that are due according to the session clock.
     public func poll() {
         engine?.poll(at: clock())

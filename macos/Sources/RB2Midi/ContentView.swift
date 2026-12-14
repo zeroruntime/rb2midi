@@ -49,9 +49,7 @@ struct IssueBanner: View {
             banner(icon: "doc.badge.ellipsis",
                    text: "Couldn\u{2019}t reopen \u{201C}\(issue.fileName)\u{201D}: \(issue.message)\nShowing an untitled defaults preset; the original file was not changed.") {
                 Button("Try Again") { model.retryRestore() }.buttonStyle(MetalButtonStyle())
-                    .disabled(model.routingLocked)
                 Button("Open\u{2026}", action: openAction).buttonStyle(MetalButtonStyle())
-                    .disabled(model.routingLocked)
                 Button("Dismiss") { model.dismissRestoreIssue() }.buttonStyle(MetalButtonStyle())
             }
             .help(issue.path)

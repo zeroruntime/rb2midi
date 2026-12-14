@@ -92,9 +92,14 @@ final class AppModelDocumentTests: AppModelTestCase {
     // MARK: Corpus
 
     func testRepositoryCorpusOpensWithoutChangingAnything() throws {
-        let names = try FileManager.default.contentsOfDirectory(atPath: Self.repoRoot.path)
-            .filter { $0.lowercased().hasSuffix(".xml") }
-        XCTAssertGreaterThanOrEqual(names.count, 10)
+        let names = ["defaults.xml", "myset.xml", "myset2.xml", "myset3.xml", "myset4.xml",
+         "myset4b worship with claves.xml", "myset4b worship.xml", "myset4b.xml",
+         "mysetpraises5.xml", "praisesclap.xml"]
+
+        for name in names {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: Self.repoRoot.appendingPathComponent(name).path),
+                          "missing \(name)")
+        }
         let model = makeModel()
         for name in names {
             let url = try copyOfRepoPreset(name)

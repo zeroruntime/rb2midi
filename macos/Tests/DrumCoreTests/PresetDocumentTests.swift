@@ -9,8 +9,15 @@ final class PresetDocumentTests: XCTestCase {
     }
 
     private func presetFiles() throws -> [URL] {
-        try FileManager.default.contentsOfDirectory(at: repoRoot, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension.lowercased() == "xml" }
+        let names = ["defaults.xml", "myset.xml", "myset2.xml", "myset3.xml", "myset4.xml",
+         "myset4b worship with claves.xml", "myset4b worship.xml", "myset4b.xml",
+         "mysetpraises5.xml", "praisesclap.xml"]
+
+        let urls = names.map { repoRoot.appendingPathComponent($0) }
+        for url in urls {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "missing \(url.lastPathComponent)")
+        }
+        return urls
     }
 
     private func lines(_ data: Data) -> [String] {

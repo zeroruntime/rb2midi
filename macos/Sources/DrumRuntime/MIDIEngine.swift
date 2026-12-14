@@ -23,12 +23,12 @@ public enum MIDIEngineEvent {
 /// called on the main thread; timestamps must come from a monotonic clock.
 public final class MIDIEngine {
     public private(set) var preset: DrumPreset
-    public let baseVelocity: Int
+    public private(set) var baseVelocity: Int
     public var eventHandler: ((MIDIEngineEvent) -> Void)?
     /// Called once, after the first `.outputFailed` event.
     public var stopHandler: (() -> Void)?
 
-    private let output: any MIDIOutputPort
+    private var output: any MIDIOutputPort
     private var scheduler: NoteScheduler
     private var failureWasReported = false
     private var isClosed = false
@@ -97,6 +97,40 @@ public final class MIDIEngine {
             events += scheduler.silence(note: oldNote)
         }
         send(events)
+    }
+
+    /// Live routing change. Validates first; on invalid values nothing changes.
+    /// Order: silence every sounding note on the current output and channel,
+    /// switch to `newOutput` (if given) and `channel`, then close the previous
+    /// output. A base-velocity-only change sends nothing and affects later hits.
+    /// The caller opens `newOutput` beforehand, so a failure to open it leaves
+    /// this engine untouched. If silencing fails, the engine reports the output
+    /// failure as usual, keeps its current output (the session will stop), and
+    /// closes `newOutput`. After `close()` or a failure, `newOutput` is closed
+    /// and nothing else changes.
+    public func reconfigure(output newOutput: (any MIDIOutputPort)?, channel: Int, baseVelocity newVelocity: Int) throws {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard (1...127).contains(newVelocity) else { throw NoteSchedulerError.invalidVelocity(newVelocity) }
+        let newScheduler = try NoteScheduler(channel: channel)
+        guard !isClosed, !failureWasReported else {
+            newOutput?.close()
+            return
+        }
+        baseVelocity = newVelocity
+        let channelChanged = newScheduler.channel != scheduler.channel
+        guard newOutput != nil || channelChanged else { return }
+
+        send(scheduler.silenceAll())
+        guard !failureWasReported else {
+            newOutput?.close()
+            return
+        }
+        scheduler = newScheduler
+        if let newOutput {
+            let previous = output
+            output = newOutput
+            previous.close()
+        }
     }
 
     /// Sends note-offs whose deadline is at or before `timestamp`.

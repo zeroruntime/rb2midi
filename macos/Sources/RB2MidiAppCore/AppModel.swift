@@ -114,9 +114,6 @@ public final class AppModel: ObservableObject {
     public var isDirty: Bool { document.hasUnsavedChanges }
     public var documentName: String { documentURL?.deletingPathExtension().lastPathComponent ?? "Untitled" }
     public var windowTitle: String { isDirty ? "\(documentName) \u{2014} Edited" : documentName }
-    /// Output, channel, base velocity, and preset switching are locked while running.
-    public var routingLocked: Bool { isRunning }
-    public static let lockedExplanation = "Stop the session to change output, channel, velocity, or preset file."
 
     public var outputIsAvailable: Bool {
         switch output {
@@ -207,25 +204,66 @@ public final class AppModel: ObservableObject {
         if presetChanged { session?.updatePreset(updated.preset) }
     }
 
-    // MARK: Routing (locked while running)
+    // MARK: Routing (live while running)
 
     public func setOutput(_ selection: OutputSelection) {
-        guard !routingLocked else { return }
+        guard selection != output else { return }
+        guard session != nil else {
+            output = selection
+            services.preferences.output = selection
+            return
+        }
+        guard applyLive(output: selection, channel: channel, velocity: baseVelocity) else { return }
         output = selection
         services.preferences.output = selection
     }
 
     public func setChannel(_ value: Int) {
-        guard !routingLocked, (1...16).contains(value) else { return }
+        guard (1...16).contains(value), value != channel else { return }
+        if session != nil {
+            guard applyLive(output: nil, channel: value, velocity: baseVelocity) else { return }
+        }
         channel = value
         services.preferences.channel = value
     }
 
     public func setBaseVelocity(_ value: Int) {
-        guard !routingLocked else { return }
         let clamped = min(127, max(1, value))
+        guard clamped != baseVelocity else { return }
+        if session != nil {
+            guard applyLive(output: nil, channel: channel, velocity: clamped) else { return }
+        }
         baseVelocity = clamped
         services.preferences.baseVelocity = clamped
+    }
+
+    /// Reconfigures the running session. A new output is created first; on any
+    /// failure the previous selection, output and session stay untouched.
+    /// Returns true when the change may be committed.
+    private func applyLive(output selection: OutputSelection?, channel: Int, velocity: Int) -> Bool {
+        guard let running = session else { return true }
+        var newOutput: (any MIDIOutputPort)?
+        if let selection {
+            do {
+                newOutput = try services.sessionFactory.makeOutput(selection)
+            } catch {
+                services.dialogs.showError(title: "Could not change MIDI output",
+                                           message: Self.describe(error))
+                return false
+            }
+        }
+        do {
+            try running.reconfigure(output: newOutput, channel: channel, baseVelocity: velocity)
+        } catch {
+            newOutput?.close()
+            services.dialogs.showError(title: "Could not change MIDI settings",
+                                       message: Self.describe(error))
+            return false
+        }
+        // If the engine reported an output failure the session is already
+        // failing (error state, deferred stop); the new settings are still the
+        // user's choice for the next start.
+        return true
     }
 
     public func refreshDestinations() {
@@ -342,24 +380,24 @@ public final class AppModel: ObservableObject {
     /// Replaces the document with the defaults template after resolving unsaved changes.
     @discardableResult
     public func newDocument() -> Bool {
-        guard !routingLocked, resolveUnsavedChanges(action: "creating a new preset") else { return false }
+        guard resolveUnsavedChanges(action: "creating a new preset") else { return false }
         document = .newFromDefaults()
         documentURL = nil
         editError = nil
         restoreIssue = nil
+        session?.updatePreset(document.preset)
         return true
     }
 
     @discardableResult
     public func openDocument() -> Bool {
-        guard !routingLocked, let url = services.dialogs.chooseFileToOpen(startingIn: directoryHint) else { return false }
+        guard let url = services.dialogs.chooseFileToOpen(startingIn: directoryHint) else { return false }
         return open(url)
     }
 
     /// Loads first, so a failed load or a cancelled prompt leaves the current document intact.
     @discardableResult
     public func open(_ url: URL) -> Bool {
-        guard !routingLocked else { return false }
         var loaded: PresetDocument
         do {
             loaded = try services.store.load(from: url)
@@ -386,13 +424,14 @@ public final class AppModel: ObservableObject {
         editError = nil
         restoreIssue = nil
         remember(url)
+        session?.updatePreset(document.preset)
         return true
     }
 
     /// Retries the preset that failed to reopen at launch.
     @discardableResult
     public func retryRestore() -> Bool {
-        guard let issue = restoreIssue, !routingLocked else { return false }
+        guard let issue = restoreIssue else { return false }
         let url = URL(fileURLWithPath: issue.path)
         do {
             var loaded = try services.store.load(from: url)
@@ -403,6 +442,7 @@ public final class AppModel: ObservableObject {
             documentURL = url
             restoreIssue = nil
             remember(url)
+            session?.updatePreset(document.preset)
             return true
         } catch {
             restoreIssue = RestoreIssue(path: issue.path, message: Self.restoreMessage(path: issue.path, error: error))

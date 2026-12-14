@@ -19,7 +19,7 @@ Each phase needs explicit approval of its plan before implementation starts.
 | 0 | Baseline check and version control | ✅ | 2026-12-14 | git `47c5000`; 19/19 unit tests pass; CoreMIDI test flaky (see below) |
 | 1+2 | Shared runtime service + lossless preset saving | ✅ | 2026-12-14 | 47 tests pass; hardware verified; commit `e873f1a` |
 | 3 | GUI app per `PHASE_3_MAC_APP_PLAN.md` | ✅ | 2026-12-14 | 104 tests pass, reviewed, you tested it with the kit and heard audio; committed |
-| 4 | Test-hit buttons, live routing/preset switching | ⬜ | — | Live pad edits already done in Phase 3 |
+| 4 | Live routing and preset switching while running | ✅ | 2026-12-14 | 120 tests pass; output and preset switching confirmed by you; committed |
 | 5 | Menu-bar mode and `.app` packaging | ⬜ | — | |
 | 6 | Velocity range and randomization | ❌ | — | Dropped: not needed |
 | 7 | DAW end-to-end verification and docs | ⬜ | — | |
@@ -54,7 +54,10 @@ Each phase needs explicit approval of its plan before implementation starts.
 - [x] Visual: screenshots in `docs/screenshots/phase3-*.png` (rendered in-process, because Screen Recording permission is denied for this session)
 - [x] App launches; controller detected ("Controller connected") in a real Start
 - [x] **You tested it with the kit**: all four pads flash and play audibly in your DAW. Blue was silent at first because `myset4b worship with claves.xml` maps it to note 19 (the legacy Kick note), which the instrument has no sound for. Changing it in the app to 36 (C1) made it play. This also confirms that live note edits work.
-- [ ] Not yet confirmed explicitly: a disabled or zero-volume pad still flashes; disable or reassign while sounding; Save As loaded by `drum-monitor`; title, menus and quit prompt
+- [x] You confirmed: a zero-volume pad still flashes; disabling or reassigning a sounding pad works; the title bar, menus and quit prompt work; Save As works
+- [x] Save As result: `test.xml` is byte-identical to `defaults.xml` (no-edit save is lossless), and `drum-monitor` loads it with the expected four pads
+- [ ] Not explicitly confirmed: a *disabled* pad (note = -1) flashing. Covered by an app-core test and uses the same activity path as the zero-volume case
+- Note: `test.xml` in the repo root makes the preset tests see 11 files, but they expect 10
 - [x] Commit authorized by you
 
 Known Phase 3 limitations:
@@ -63,10 +66,15 @@ Known Phase 3 limitations:
 - Tab-focusing knobs and faders may need macOS Keyboard Navigation enabled; click focus and arrow keys work
 - A test launch left `~/Library/Preferences/RB2Midi.plist` holding only the window position
 
-### Phase 4: Live changes and test triggers
-- [ ] Apply edits and preset switches while running, with a defined note-flush policy
-- [ ] Flush active notes when the output or channel changes
-- [ ] On-screen "test hit" button per pad (works without the kit)
+### Phase 4: Live routing and preset switching
+- [x] Runtime: `MIDIEngine/DrumSession.reconfigure(output:channel:baseVelocity:)`. Silences sounding notes on the old output and channel, switches, then closes the old output; a velocity-only change sends nothing; failures are handled safely. 6 new tests
+- [x] App: routing lock removed; the new output is opened before switching (on failure the old one keeps working and an error is shown); settings are saved only on success; New, Open, Open Recent and Try Again work while running via `updatePreset`; UI unlocked
+- [x] Preset corpus tests use a fixed list of the 10 original presets (the suite passes with your `test.xml` present)
+- [x] Checks: 120 tests pass, no warnings; CoreMIDI 3/3; release build; CLI smoke checks
+- [x] Review: nothing blocking. Fixed two stale "requires Stop" texts; pinned in a test that a failed switch still keeps your chosen output for the next Start
+- [x] Your hardware check: output switching and preset switching while playing work. A live channel change was not confirmed on hardware (you judged it low priority); it's covered by unit tests
+- [x] Commit authorized by you
+- ~~On-screen test-hit buttons~~ (dropped)
 
 ### Phase 5: Menu bar and packaging
 - [ ] Menu-bar extra (status, preset switcher, show window, quit)
@@ -98,7 +106,10 @@ Known Phase 3 limitations:
 | 2026-12-14 | `.vscode/` ignored (editor-generated) |
 | 2026-12-14 | Phase 3 follows the user's `PHASE_3_MAC_APP_PLAN.md`: live pad edits moved from Phase 4 into Phase 3; app restores into Stopped; original-style visuals are acceptance criteria |
 | 2026-12-14 | Phase 3 commit authorized by you after your app test |
-| 2026-12-14 | Silent Blue pad explained: preset note 19 has no sound in the instrument; remapped to 36 in the app (not yet saved to a file) |
+| 2026-12-14 | Silent Blue pad explained: preset note 19 has no sound in the instrument; remapped to 36 in the app (not saved to `myset4b worship with claves.xml`, which is unchanged) |
+| 2026-12-14 | You completed the Phase 3 hardware/UI checks |
+| 2026-12-14 | Phase 4: on-screen test-hit buttons dropped |
+| 2026-12-14 | Phase 4 accepted and committed; live channel change on hardware left unverified (low priority) |
 
 ## Session log
 
@@ -107,4 +118,5 @@ Known Phase 3 limitations:
 | 2026-12-14 | — | Read handoff; drafted phases and this tracker | n/a |
 | 2026-12-14 | 0 | git init + initial commit; baseline tests | 19/19 unit pass; CoreMIDI test 2/7 pass (flaky test) |
 | 2026-12-14 | 1+2 | `DrumRuntime` extraction; `PresetDocument`; CoreMIDI test fix | 47 tests (1 gated skip) pass; CoreMIDI 5/5; 6 CLI smoke checks; live pad check |
-| 2026-12-14 | 3 | Runtime live-edit APIs (direct), app (complex-implementer), review (code-reviewer), validation (code-validator), review fixes (direct) | 104 tests pass; CoreMIDI 3/3; release build; CLI smoke; launch check; hardware checks pending |
+| 2026-12-14 | 3 | Runtime live-edit APIs (direct), app (complex-implementer), review (code-reviewer), validation (code-validator), review fixes (direct) | 104 tests pass; CoreMIDI 3/3; release build; CLI smoke; launch check; your checks passed |
+| 2026-12-14 | 4 | Runtime `reconfigure` (direct), app unlock + live switching (implementer), review (code-reviewer), fixes (direct) | 120 tests pass; CoreMIDI 3/3; release build; CLI smoke; your check passed (channel change not verified on hardware) |

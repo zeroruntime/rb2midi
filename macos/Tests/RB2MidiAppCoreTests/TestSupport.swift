@@ -61,6 +61,13 @@ final class FakeSession: PadSession {
         engine.close()
     }
 
+    private(set) var reconfigureCount = 0
+
+    func reconfigure(output newOutput: (any MIDIOutputPort)?, channel: Int, baseVelocity: Int) throws {
+        reconfigureCount += 1
+        try engine.reconfigure(output: newOutput, channel: channel, baseVelocity: baseVelocity)
+    }
+
     func updatePreset(_ preset: DrumPreset) {
         presetUpdates.append(preset)
         engine.updatePreset(preset)
@@ -91,6 +98,8 @@ struct FakeFactoryError: Error, CustomStringConvertible {
 final class FakeSessionFactory: PadSessionFactory {
     var destinations: [String] = []
     var makeError: Error?
+    var makeOutputError: Error?
+    private(set) var madeOutputs: [(selection: OutputSelection, output: RecordingOutput)] = []
     var startStatus: IOReturn = kIOReturnSuccess
     private(set) var sessions: [FakeSession] = []
     private(set) var configurations: [SessionConfiguration] = []
@@ -98,6 +107,13 @@ final class FakeSessionFactory: PadSessionFactory {
     var session: FakeSession? { sessions.last }
 
     func destinationNames() -> [String] { destinations }
+
+    func makeOutput(_ selection: OutputSelection) throws -> any MIDIOutputPort {
+        if let makeOutputError { throw makeOutputError }
+        let output = RecordingOutput()
+        madeOutputs.append((selection, output))
+        return output
+    }
 
     func makeSession(preset: DrumPreset, configuration: SessionConfiguration) throws -> PadSession {
         configurations.append(configuration)

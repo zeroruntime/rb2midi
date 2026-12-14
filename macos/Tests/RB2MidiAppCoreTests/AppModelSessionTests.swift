@@ -115,38 +115,167 @@ final class AppModelSessionTests: AppModelTestCase {
         XCTAssertTrue(model.isRunning)
     }
 
-    // MARK: Locking while running
+    // MARK: Live routing and preset switching while running
 
-    func testRoutingAndPresetSwitchingLockedWhilePadEditsStayLive() throws {
-        preferences.channel = 10
+    func testPadEditsAndSaveStayLiveWhileRunning() throws {
         let (model, session) = try runningModel()
-        XCTAssertTrue(model.routingLocked)
-
-        model.setChannel(5)
-        model.setBaseVelocity(30)
-        model.setOutput(.destination("X"))
-        XCTAssertEqual(model.channel, 10)
-        XCTAssertEqual(model.baseVelocity, 100)
-        XCTAssertEqual(model.output, .virtualSource)
-        XCTAssertEqual(preferences.channel, 10)
-
-        dialogs.openURL = try copyOfRepoPreset("myset.xml")
-        XCTAssertFalse(model.openDocument())
-        XCTAssertEqual(dialogs.openPanels, 0)
-        XCTAssertFalse(model.open(try XCTUnwrap(dialogs.openURL)))
-        XCTAssertFalse(model.newDocument())
-        XCTAssertEqual(model.documentURL?.lastPathComponent, "test.xml")
-
         model.setVolume(0.5, for: .red)
         XCTAssertEqual(session.presetUpdates.count, 1)
         XCTAssertEqual(session.engine.preset, model.preset)
         model.setVolume(0.5, for: .red) // unchanged: no redundant update
         XCTAssertEqual(session.presetUpdates.count, 1)
-
         XCTAssertTrue(model.save(), "saving is allowed while running")
         model.stop()
         model.setChannel(5)
         XCTAssertEqual(model.channel, 5)
+        XCTAssertEqual(session.reconfigureCount, 0)
+    }
+
+    func testVelocityChangeAppliesToNextHitWithoutSends() throws {
+        let (model, session) = try runningModel()
+        model.setBaseVelocity(30)
+        XCTAssertEqual(model.baseVelocity, 30)
+        XCTAssertEqual(preferences.baseVelocity, 30)
+        XCTAssertTrue(session.output.sent.isEmpty)
+        XCTAssertTrue(factory.madeOutputs.isEmpty)
+        session.hit([.red], at: 0)
+        XCTAssertEqual(session.output.sent, [on(38, 30)])
+    }
+
+    func testChannelChangeSilencesOldChannelThenUsesNew() throws {
+        let (model, session) = try runningModel()
+        session.hit([.red], at: 0)
+        model.setChannel(5)
+        XCTAssertEqual(model.channel, 5)
+        XCTAssertEqual(preferences.channel, 5)
+        XCTAssertEqual(session.output.sent, [on(38, 100), off(38, channel: 10)])
+        session.hit([.blue], at: 0.1)
+        XCTAssertEqual(session.output.sent.last, on(40, 100, channel: 5))
+        XCTAssertTrue(model.isRunning)
+        XCTAssertFalse(session.output.log.contains(.closed))
+    }
+
+    func testOutputSwitchUsesNewOutputAndClosesOldAfterOffs() throws {
+        let (model, session) = try runningModel()
+        session.hit([.red], at: 0)
+        model.setOutput(.destination("Synth"))
+        XCTAssertEqual(model.output, .destination("Synth"))
+        XCTAssertEqual(preferences.output, .destination("Synth"))
+        XCTAssertEqual(session.output.log, [.sent(on(38, 100)), .sent(off(38)), .closed])
+        let made = try XCTUnwrap(factory.madeOutputs.last)
+        XCTAssertEqual(made.selection, .destination("Synth"))
+        XCTAssertTrue(made.output.log.isEmpty)
+        session.hit([.blue], at: 0.1)
+        XCTAssertEqual(made.output.sent, [on(40, 100)])
+        XCTAssertFalse(made.output.log.contains(.closed))
+        XCTAssertTrue(model.isRunning)
+    }
+
+    func testOutputCreationFailureKeepsEverything() throws {
+        let (model, session) = try runningModel()
+        factory.makeOutputError = FakeFactoryError()
+        model.setOutput(.destination("Gone"))
+        XCTAssertEqual(model.output, .virtualSource)
+        XCTAssertEqual(preferences.output, .virtualSource)
+        XCTAssertTrue(model.isRunning)
+        XCTAssertEqual(session.reconfigureCount, 0)
+        XCTAssertTrue(session.output.log.isEmpty)
+        XCTAssertEqual(dialogs.errors.count, 1)
+        XCTAssertTrue(dialogs.errors[0].contains("fake output could not be created"))
+    }
+
+    func testSameValueChangesAreNoOps() throws {
+        let (model, session) = try runningModel()
+        model.setOutput(.virtualSource)
+        model.setChannel(model.channel)
+        model.setBaseVelocity(model.baseVelocity)
+        model.setChannel(99) // invalid
+        XCTAssertEqual(session.reconfigureCount, 0)
+        XCTAssertTrue(factory.madeOutputs.isEmpty)
+        XCTAssertTrue(session.output.log.isEmpty)
+        XCTAssertTrue(dialogs.errors.isEmpty)
+    }
+
+    func testPreferencesPersistedOnlyOnSuccess() throws {
+        preferences.channel = 10
+        let (model, _) = try runningModel()
+        factory.makeOutputError = FakeFactoryError()
+        model.setOutput(.destination("X"))
+        XCTAssertEqual(preferences.output, .virtualSource)
+        factory.makeOutputError = nil
+        model.setOutput(.destination("X"))
+        XCTAssertEqual(preferences.output, .destination("X"))
+    }
+
+    func testSilenceFailureDuringOutputSwitchEntersErrorWithOrderedStop() throws {
+        let (model, session) = try runningModel()
+        session.hit([.red], at: 0)
+        session.output.failSends = true
+        model.setOutput(.destination("Synth"))
+        XCTAssertFalse(model.isRunning)
+        guard case .outputError = model.sessionState else { return XCTFail("\(model.sessionState)") }
+        let made = try XCTUnwrap(factory.madeOutputs.last)
+        XCTAssertEqual(made.output.log, [.closed], "engine closed the unused new output")
+        XCTAssertEqual(session.stopCount, 0, "stop is deferred")
+        runDeferred()
+        XCTAssertEqual(session.stopCount, 1)
+        XCTAssertEqual(session.output.log.last, .closed)
+        // Deliberate: the session stops anyway, so the user's choice is kept for the next Start.
+        XCTAssertEqual(model.output, .destination("Synth"))
+        XCTAssertEqual(preferences.output, .destination("Synth"))
+    }
+
+    func testOpenNewAndOpenRecentWhileRunningUpdateLivePreset() throws {
+        let (model, session) = try runningModel()
+        let other = try copyOfRepoPreset("myset.xml")
+        dialogs.openURL = other
+        XCTAssertTrue(model.openDocument())
+        XCTAssertEqual(session.presetUpdates.count, 1)
+        XCTAssertEqual(session.presetUpdates.last, model.preset)
+        XCTAssertEqual(model.documentURL, other)
+
+        XCTAssertTrue(model.open(other))
+        XCTAssertEqual(session.presetUpdates.count, 2)
+
+        XCTAssertTrue(model.newDocument())
+        XCTAssertEqual(session.presetUpdates.count, 3)
+        XCTAssertEqual(session.presetUpdates.last, model.preset)
+        XCTAssertNil(model.documentURL)
+        XCTAssertEqual(session.engine.preset, model.preset)
+        XCTAssertTrue(model.isRunning)
+        XCTAssertEqual(session.stopCount, 0)
+    }
+
+    func testUnsavedPromptStillShownAndCancelKeepsSessionAndDocument() throws {
+        let (model, session) = try runningModel()
+        model.setVolume(0.5, for: .red)
+        let updatesBefore = session.presetUpdates.count
+        let before = model.document
+        dialogs.openURL = try copyOfRepoPreset("myset.xml")
+        dialogs.unsavedAnswers = [.cancel, .cancel]
+        XCTAssertFalse(model.openDocument())
+        XCTAssertFalse(model.newDocument())
+        XCTAssertEqual(dialogs.unsavedPrompts.count, 2)
+        XCTAssertEqual(model.document, before)
+        XCTAssertEqual(session.presetUpdates.count, updatesBefore)
+        XCTAssertTrue(model.isRunning)
+
+        dialogs.unsavedAnswers = [.discard]
+        XCTAssertTrue(model.newDocument())
+        XCTAssertEqual(session.presetUpdates.count, updatesBefore + 1)
+    }
+
+    func testRetryRestoreWhileRunningUpdatesLivePreset() throws {
+        let url = tempDirectory.appendingPathComponent("later.xml")
+        preferences.lastPresetPath = url.path
+        let model = makeModel()
+        XCTAssertNotNil(model.restoreIssue)
+        model.start()
+        let session = try XCTUnwrap(factory.session)
+        try FileManager.default.copyItem(at: Self.repoRoot.appendingPathComponent("myset2.xml"), to: url)
+        XCTAssertTrue(model.retryRestore())
+        XCTAssertEqual(session.presetUpdates.last, model.preset)
+        XCTAssertNil(model.restoreIssue)
     }
 
     // MARK: Live edits through the real engine

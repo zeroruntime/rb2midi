@@ -49,9 +49,8 @@ Sound playback inside Logic Pro or REAPER has not yet been verified end to end.
 
 For your setup, the most useful next additions are:
 
-1. On-screen test-hit buttons and live routing/preset switching (Phase 4).
-2. Menu-bar control and a double-click `.app` (Phase 5).
-3. Confirming audible playback in Logic Pro and REAPER (Phase 7).
+1. Menu-bar control and a double-click `.app` (Phase 5).
+2. Confirming audible playback in both Logic Pro and REAPER (Phase 7).
 
 The original app also lacks hit-strength sensitivity when used with an RB1 kit,
 so that limitation is shared by your hardware. See the
