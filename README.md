@@ -1,4 +1,16 @@
-# DrumMonitor
+# RB2Midi for macOS
+
+A native macOS version of [RB2Midi](https://www.mattgrounds.com/rb2midi/): it
+turns hits on a Harmonix Nintendo Wii Rock Band 1 drum kit (USB `1bad:0005`)
+into MIDI notes for Logic Pro, REAPER or any other MIDI software. It includes
+a Mac app (`RB2Midi`) and a command-line tool (`drum-monitor`). The original
+Windows program and its MIT license are by its original author; see
+[license.txt](license.txt).
+
+- **Install the ready-made app:** see [docs/INSTALL.md](docs/INSTALL.md).
+- **Project history and status:** see [PROGRESS.md](PROGRESS.md).
+
+## Command-line tool
 
 `drum-monitor` is a macOS tool for the Harmonix Wii drum controller (USB
 vendor `0x1bad`, product `0x0005`). Its default mode is the original HID
@@ -114,7 +126,7 @@ binary and writes `dist/RB2Midi.app`, `dist/RB2Midi.dmg` and `dist/RB2Midi.zip`
 at the repo root. It signs ad-hoc by default; set `DEVELOPER_ID_IDENTITY`
 (a "Developer ID Application" identity) and `NOTARY_PROFILE` (a `notarytool`
 keychain profile) to sign with hardened runtime, notarize, and staple. See
-`docs/INSTALL.md` for end-user instructions.
+[docs/INSTALL.md](docs/INSTALL.md) for end-user instructions.
 
 ## Code layout
 

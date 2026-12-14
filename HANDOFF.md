@@ -2,7 +2,7 @@
 
 > **Superseded in part.** This describes the state before Phases 1-3. For current
 > architecture, test counts and status see [PROGRESS.md](PROGRESS.md),
-> [macos/README.md](macos/README.md) and [the Phase 3 plan](PHASE_3_MAC_APP_PLAN.md).
+> [README.md](README.md) and [the Phase 3 plan](PHASE_3_MAC_APP_PLAN.md).
 > Hardware facts, the timing formula and the runtime invariants below still apply.
 
 Updated: 14 December 2026.
@@ -16,7 +16,7 @@ the Mac implementation was built in Swift, not recompiled from the `.exe`.
 Read these first:
 
 - [Feature comparison](RB2MIDI_FEATURE_COMPARISON.md)
-- [Mac usage and setup](macos/README.md)
+- [Mac usage and setup](README.md)
 - [Package manifest](macos/Package.swift)
 
 The latest user request was to save the comparison and prepare this handoff
@@ -103,7 +103,7 @@ End-to-end audible playback in either DAW has not yet been verified.
 | `macos/Sources/DrumCore/CoreMIDIOutput.swift` | Virtual source or existing destination; packet construction and resource ownership |
 | `macos/Tests/DrumCoreTests/DrumCoreTests.swift` | Four unit-test classes, 19 tests total |
 | `macos/Tests/DrumCoreTests/CoreMIDIIntegrationTests.swift` | Environment-gated actual CoreMIDI receiver test |
-| `macos/README.md` | Commands, supported settings, hardware limitations, DAW setup |
+| `README.md` | Commands, supported settings, hardware limitations, DAW setup |
 | `RB2MIDI_FEATURE_COMPARISON.md` | Original-versus-Mac feature comparison |
 
 The HID/MIDI runtime classes are still private to the executable. A future GUI

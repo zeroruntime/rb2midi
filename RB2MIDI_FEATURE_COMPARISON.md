@@ -7,7 +7,7 @@ and the `drum-monitor` command-line tool. Velocity curves and randomization
 were dropped as not needed. Menu-bar mode and a double-click `.app` remain.
 
 This compares the [original RB2Midi v0.48 feature list](https://www.mattgrounds.com/rb2midi/)
-with the [current Mac implementation](macos/README.md).
+with the [current Mac implementation](README.md).
 
 | Feature | Original RB2Midi | Mac version achieved |
 |---|---|---|

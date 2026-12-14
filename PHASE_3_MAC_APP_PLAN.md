@@ -23,7 +23,7 @@ pixel-perfect reproduction or verified equivalence to every original control.
 ## Read before implementation
 
 - [Current progress tracker](PROGRESS.md): Phases 1+2 are already completed.
-- [Mac package and user instructions](macos/README.md).
+- [Mac package and user instructions](README.md).
 - [Feature comparison](RB2MIDI_FEATURE_COMPARISON.md).
 - [Earlier handoff](HANDOFF.md): useful hardware/timing evidence, but parts of
   its architecture and test counts have been superseded by PROGRESS.md.
@@ -327,7 +327,7 @@ Modify as needed:
 - `macos/Sources/DrumCore/NoteScheduler.swift`: only if targeted note-off
   support is required; keep its existing scheduling guarantees.
 - Directly affected existing runtime/core tests.
-- `macos/README.md`, `PROGRESS.md`, `HANDOFF.md`, and the feature comparison
+- `README.md` (moved from `macos/`), `PROGRESS.md`, `HANDOFF.md`, and the feature comparison
   after implementation/validation, so they reflect achieved behavior.
 
 Keep the CLI and its flags working. Any changes to existing library behavior

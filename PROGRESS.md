@@ -129,7 +129,8 @@ Optional future work, none of it planned:
 | 2026-12-14 | Phase 4: on-screen test-hit buttons dropped |
 | 2026-12-14 | Phase 4 accepted and committed; live channel change on hardware left unverified (low priority) |
 | 2026-12-14 | Phase 5 accepted (works on another Intel Mac) and committed; project closed |
-| 2026-12-14 | Only `defaults.xml` is tracked in git. The 9 personal presets and `test.xml` stay on disk but are ignored (`/*.xml` except `defaults.xml`). Tests generate their own preset files and check personal presets only when present. Earlier commits still contain the 9 presets |
+| 2026-12-14 | README moved from `macos/` to the repo root; the Codex snapshot ref `refs/codex/...` is kept by your choice (it still contains 8 personal presets locally; it isn't pushed with branches) |
+| 2026-12-14 | Only `defaults.xml` is tracked in git. The 9 personal presets and `test.xml` stay on disk but are ignored (`/*.xml` except `defaults.xml`). Tests generate their own preset files and check personal presets only when present. History was then rewritten so no commit contains them |
 | 2026-12-14 | Phase 5: keep the original drum icon; the app must be shareable and self-contained; version B (ad-hoc signed, recipients use "Open Anyway"); identifier `org.rb2midi.RB2Midi`; closing the window keeps it in the menu bar by default; commit authorized after your check |
 
 ## Session log
