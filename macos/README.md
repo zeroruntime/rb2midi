@@ -107,6 +107,15 @@ was verified. The RB1 controller differs from later RB2 hardware; the
 [hardware protocol notes](https://github.com/TheNathannator/PlasticBand/blob/main/Docs/Instruments/4-Lane%20Drums/PS3%20and%20Wii.md)
 identify Wii `1bad:0005` as RB1 and `1bad:3110` as RB2 and later.
 
+## Build the app
+
+`macos/scripts/build-app.sh` (run from anywhere) builds a universal release
+binary and writes `dist/RB2Midi.app`, `dist/RB2Midi.dmg` and `dist/RB2Midi.zip`
+at the repo root. It signs ad-hoc by default; set `DEVELOPER_ID_IDENTITY`
+(a "Developer ID Application" identity) and `NOTARY_PROFILE` (a `notarytool`
+keychain profile) to sign with hardened runtime, notarize, and staple. See
+`docs/INSTALL.md` for end-user instructions.
+
 ## Code layout
 
 - `RB2MidiAppCore`: app state, document flows, session coordination,

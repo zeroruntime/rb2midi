@@ -14,6 +14,7 @@ public struct AppPreferences {
         static let baseVelocity = "RB2Midi.baseVelocity"
         static let selectedPad = "RB2Midi.selectedPad"
         static let recentFiles = "RB2Midi.recentFiles"
+        static let keepRunningInMenuBar = "RB2Midi.keepRunningInMenuBar"
     }
 
     private let defaults: UserDefaults
@@ -51,6 +52,12 @@ public struct AppPreferences {
     public var selectedPad: DrumPad {
         get { defaults.string(forKey: Key.selectedPad).flatMap(DrumPad.init(rawValue:)) ?? .red }
         nonmutating set { defaults.set(newValue.rawValue, forKey: Key.selectedPad) }
+    }
+
+    /// Whether closing the window keeps the app running in the menu bar. Defaults to true.
+    public var keepRunningInMenuBar: Bool {
+        get { defaults.object(forKey: Key.keepRunningInMenuBar) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Key.keepRunningInMenuBar) }
     }
 
     /// Most recent first; paths only, no file access.

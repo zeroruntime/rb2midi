@@ -73,6 +73,9 @@ public final class AppModel: ObservableObject {
     /// The last edit that the document refused (it is left unchanged).
     @Published public private(set) var editError: String?
 
+    /// Closing the window hides it and keeps the session running in the menu bar.
+    @Published public private(set) var keepRunningInMenuBar: Bool
+
     public let activity = PadActivity()
     /// Set once Quit/close was accepted and the session stopped.
     public private(set) var closeApproved = false
@@ -89,6 +92,7 @@ public final class AppModel: ObservableObject {
         output = prefs.output
         channel = prefs.channel
         baseVelocity = prefs.baseVelocity
+        keepRunningInMenuBar = prefs.keepRunningInMenuBar
         recentFiles = prefs.recentFiles.map { URL(fileURLWithPath: $0) }
         destinationNames = services.sessionFactory.destinationNames()
 
@@ -510,6 +514,11 @@ public final class AppModel: ObservableObject {
     #endif
 
     // MARK: Quit / close
+
+    public func setKeepRunningInMenuBar(_ value: Bool) {
+        keepRunningInMenuBar = value
+        services.preferences.keepRunningInMenuBar = value
+    }
 
     /// Resolves unsaved changes, then performs the ordered stop. Returns false
     /// (leaving the document and session untouched) when the user cancels.

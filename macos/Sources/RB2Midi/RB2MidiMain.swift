@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         preferences: AppPreferences(defaults: Self.preferencesDomain),
         dialogs: dialogs))
     private var menus: MainMenuController?
+    private var statusItem: StatusItemController?
 
     private static var preferencesDomain: UserDefaults {
         #if DEBUG
@@ -40,9 +41,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let icon = Theme.bundledImage("aboutimage") { NSApp.applicationIconImage = icon }
 
-        let menus = MainMenuController(model: model, openAction: { [weak self] in self?.model.openDocument() })
+        let menus = MainMenuController(model: model,
+                                       openAction: { [weak self] in self?.model.openDocument() },
+                                       showWindow: { [weak self] in self?.showWindow() },
+                                       revealForPrompt: { [weak self] in self?.revealWindowForPromptIfNeeded() })
         NSApp.mainMenu = menus.buildMainMenu()
         self.menus = menus
+        let statusItem = StatusItemController(menu: menus.statusMenu)
+        self.statusItem = statusItem
+        model.$sessionState
+            .receive(on: DispatchQueue.main)
+            .sink { state in statusItem.update(state: state) }
+            .store(in: &subscriptions)
+        model.activity.$hitCounts
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { _ in statusItem.flash() }
+            .store(in: &subscriptions)
 
         let root = ContentView(openAction: { [weak self] in self?.model.openDocument() })
             .environmentObject(model)
@@ -90,19 +105,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.representedURL = model.documentURL
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        WindowLifecycle.terminatesAfterLastWindowClosed(keepRunningInMenuBar: model.keepRunningInMenuBar)
+    }
 
     /// Save/Discard/Cancel, then the ordered session stop, before quitting.
+    /// A hidden window with unsaved edits is shown first so the prompt has context.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        model.prepareToQuit() ? .terminateNow : .terminateCancel
+        revealWindowForPromptIfNeeded()
+        return model.prepareToQuit() ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         model.stop() // Already stopped by prepareToQuit; idempotent safety net.
     }
 
-    /// Closing the main window quits the app in this phase, using the same prompt and ordered stop.
+    /// Dock or Finder reopen while the window is hidden brings it back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { showWindow() }
+        return true
+    }
+
+    /// Closing hides the window (session keeps running) or quits, per the preference.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        model.prepareToQuit()
+        switch WindowLifecycle.closeAction(keepRunningInMenuBar: model.keepRunningInMenuBar) {
+        case .hideWindow:
+            hideWindow()
+            return false
+        case .promptAndQuit:
+            return model.prepareToQuit()
+        }
+    }
+
+    private var windowIsVisible: Bool { window?.isVisible == true && NSApp.activationPolicy() == .regular }
+
+    private func hideWindow() {
+        window?.orderOut(nil)
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    func showWindow() {
+        guard let window else { return }
+        NSApp.setActivationPolicy(.regular)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func revealWindowForPromptIfNeeded() {
+        if WindowLifecycle.needsWindowForQuitPrompt(windowVisible: windowIsVisible, hasUnsavedChanges: model.isDirty) {
+            showWindow()
+        }
     }
 }

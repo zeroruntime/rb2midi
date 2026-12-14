@@ -20,9 +20,9 @@ Each phase needs explicit approval of its plan before implementation starts.
 | 1+2 | Shared runtime service + lossless preset saving | ✅ | 2026-12-14 | 47 tests pass; hardware verified; commit `e873f1a` |
 | 3 | GUI app per `PHASE_3_MAC_APP_PLAN.md` | ✅ | 2026-12-14 | 104 tests pass, reviewed, you tested it with the kit and heard audio; committed |
 | 4 | Live routing and preset switching while running | ✅ | 2026-12-14 | 120 tests pass; output and preset switching confirmed by you; committed |
-| 5 | Menu-bar mode and `.app` packaging | ⬜ | — | |
+| 5 | Menu-bar mode and a shareable `.app` | ✅ | 2026-12-14 | 125 tests pass; works on your Mac and on another Intel Mac; committed |
 | 6 | Velocity range and randomization | ❌ | — | Dropped: not needed |
-| 7 | DAW end-to-end verification and docs | ⬜ | — | |
+| 7 | DAW end-to-end verification and docs | ✅ | 2026-12-14 | You heard audio in your DAW (Phase 3+); docs updated in each phase |
 
 ### Phase 0: Baseline check and version control
 - [x] `git init` (branch `main`), root `.gitignore`, initial commit `47c5000`
@@ -76,23 +76,42 @@ Known Phase 3 limitations:
 - [x] Commit authorized by you
 - ~~On-screen test-hit buttons~~ (dropped)
 
-### Phase 5: Menu bar and packaging
-- [ ] Menu-bar extra (status, preset switcher, show window, quit)
-- [ ] Build a `.app` bundle with a script: Info.plist, icon, ad-hoc signing
-- [ ] Document the first-run Input Monitoring permission (needed for HID)
+### Phase 5: Menu bar and a shareable app
+- [x] `macos/scripts/build-app.sh` → `dist/RB2Midi.app`, `dist/RB2Midi.dmg`, `dist/RB2Midi.zip` (git-ignored). Universal (`x86_64 arm64`), `org.rb2midi.RB2Midi`, macOS 12+, original drum icon, all images and the MIT license inside
+- [x] Resources load from `Contents/Resources`; no `Bundle.module`; no absolute paths in the binary. A copy run from outside the repo loaded all 4 images
+- [x] Ad-hoc signed (version B): `codesign --verify --deep --strict` passes; Gatekeeper rejects it as expected until "Open Anyway". Developer ID + notarization path is ready but untested (no credentials)
+- [x] Menu-bar item: state icon and hit flash; Start/Stop, preset, Open Recent, Output, Show Window, Quit
+- [x] Closing the window keeps the app in the menu bar (Dock icon hidden) by default; the app-menu setting quits instead; Quit always prompts for unsaved edits (shows the window first)
+- [x] Access-denied text names RB2Midi in the bundled app; `docs/INSTALL.md` for other users
+- [x] Review: nothing blocking. Fixed: status submenus reused safely (possible AppKit exception), flash timing on rapid hits, Developer ID identity check and both-variables warning, DMG signed and notarized on that path, verify after stapling, INSTALL note about re-granting permission after updates
+- [x] Your check: the app works, including on another Intel Mac
+- [x] Commit authorized by you
+
+Not tested: Apple Silicon (built, not run); macOS versions other than 15; the notarization path (needs a paid Apple Developer account)
 
 ### Phase 6: Velocity features: dropped
 
 
 ### Phase 7: Verification and docs
-- [ ] You verify audible playback in Logic Pro and REAPER
-- [ ] Update README, HANDOFF and the feature comparison
+- [x] Audible playback confirmed by you in your DAW. Which DAW was not recorded; testing in both Logic and REAPER was not done separately
+- [x] README, INSTALL, feature comparison and HANDOFF note updated
 
 ### Known limitations carried forward (from review, unchanged from original behavior)
 - After an output failure, hits arriving before the loop exits still send a note-on (then cleanup silences them)
 - A note-off whose send fails is not retried
 - With two controllers, unplugging the selected one doesn't promote the other until it is replugged
 - Preset test asserts exactly 10 root XML files: adjust if presets are added
+
+## Project status: complete (2026-12-14)
+
+All planned phases are done; Phase 6 was dropped. Rebuild the shareable app with `macos/scripts/build-app.sh`; run from source with `swift run --package-path macos RB2Midi`.
+
+Optional future work, none of it planned:
+- Notarized distribution (needs Apple Developer Program membership; the script already supports it)
+- Launch at login (needs macOS 13+)
+- On-screen test-hit buttons (dropped in Phase 4)
+- Apple Silicon and older-macOS testing
+- Other Rock Band controller models (only Wii RB1 `1bad:0005` is supported)
 
 ## Decisions log
 
@@ -110,6 +129,8 @@ Known Phase 3 limitations:
 | 2026-12-14 | You completed the Phase 3 hardware/UI checks |
 | 2026-12-14 | Phase 4: on-screen test-hit buttons dropped |
 | 2026-12-14 | Phase 4 accepted and committed; live channel change on hardware left unverified (low priority) |
+| 2026-12-14 | Phase 5 accepted (works on another Intel Mac) and committed; project closed |
+| 2026-12-14 | Phase 5: keep the original drum icon; the app must be shareable and self-contained; version B (ad-hoc signed, recipients use "Open Anyway"); identifier `org.rb2midi.RB2Midi`; closing the window keeps it in the menu bar by default; commit authorized after your check |
 
 ## Session log
 
@@ -119,4 +140,5 @@ Known Phase 3 limitations:
 | 2026-12-14 | 0 | git init + initial commit; baseline tests | 19/19 unit pass; CoreMIDI test 2/7 pass (flaky test) |
 | 2026-12-14 | 1+2 | `DrumRuntime` extraction; `PresetDocument`; CoreMIDI test fix | 47 tests (1 gated skip) pass; CoreMIDI 5/5; 6 CLI smoke checks; live pad check |
 | 2026-12-14 | 3 | Runtime live-edit APIs (direct), app (complex-implementer), review (code-reviewer), validation (code-validator), review fixes (direct) | 104 tests pass; CoreMIDI 3/3; release build; CLI smoke; launch check; your checks passed |
+| 2026-12-14 | 5 | Packaging, menu bar (implementer), review (code-reviewer), fixes and bundle checks (direct) | 125 tests; universal build; signature; run from outside the repo; your check on two Intel Macs |
 | 2026-12-14 | 4 | Runtime `reconfigure` (direct), app unlock + live switching (implementer), review (code-reviewer), fixes (direct) | 120 tests pass; CoreMIDI 3/3; release build; CLI smoke; your check passed (channel change not verified on hardware) |

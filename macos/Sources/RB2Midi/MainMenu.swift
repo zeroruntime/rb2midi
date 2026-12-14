@@ -9,14 +9,39 @@ import RB2MidiAppCore
 final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private let model: AppModel
     private let openAction: () -> Void
+    private let showWindowAction: () -> Void
+    /// Called before an action that may prompt (hidden window with unsaved edits).
+    private let revealForPromptAction: () -> Void
+    let statusMenu = NSMenu(title: "RB2Midi")
+    private let statusRecentMenu = NSMenu(title: "Open Recent")
+    private let statusOutputMenu = NSMenu(title: "Output")
+    /// Created once and re-added on each rebuild: a submenu may only belong
+    /// to one menu item, so new items must not take over these submenus.
+    private lazy var statusRecentItem: NSMenuItem = {
+        let item = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+        item.submenu = statusRecentMenu
+        return item
+    }()
+    private lazy var statusOutputItem: NSMenuItem = {
+        let item = NSMenuItem(title: "Output", action: nil, keyEquivalent: "")
+        item.submenu = statusOutputMenu
+        return item
+    }()
     private let recentMenu = NSMenu(title: "Open Recent")
     private let outputMenu = NSMenu(title: "Output")
     private let channelMenu = NSMenu(title: "Channel")
     private let inputMenu = NSMenu(title: "Input")
 
-    init(model: AppModel, openAction: @escaping () -> Void) {
+    init(model: AppModel, openAction: @escaping () -> Void,
+         showWindow: @escaping () -> Void, revealForPrompt: @escaping () -> Void) {
         self.model = model
         self.openAction = openAction
+        self.showWindowAction = showWindow
+        self.revealForPromptAction = revealForPrompt
+        super.init()
+        statusMenu.delegate = self
+        statusRecentMenu.delegate = self
+        statusOutputMenu.delegate = self
     }
 
     func buildMainMenu() -> NSMenu {
@@ -70,6 +95,8 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         menu.addItem(hideOthers)
         menu.addItem(NSMenuItem(title: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: ""))
+        menu.addItem(.separator())
+        menu.addItem(item("Keep Running in Menu Bar When Window Is Closed", #selector(toggleKeepRunning)))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit RB2Midi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
@@ -129,7 +156,7 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     }
 
     private static let statusTag = 9_001
-    private func buildOutputMenu() {
+    private func buildOutputMenu(_ outputMenu: NSMenu) {
         outputMenu.removeAllItems()
         model.refreshDestinations()
         let virtual = item(AppModel.label(for: .virtualSource), #selector(chooseOutput(_:)))
@@ -167,6 +194,7 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private func windowMenu() -> NSMenu {
         let menu = NSMenu(title: "Window")
         menu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        menu.addItem(item("Show RB2Midi Window", #selector(showWindow)))
         return menu
     }
 
@@ -179,7 +207,7 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     // MARK: NSMenuDelegate
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        if menu === recentMenu {
+        if menu === recentMenu || menu === statusRecentMenu {
             menu.removeAllItems()
             for url in model.recentFiles {
                 let entry = item(url.lastPathComponent, #selector(openRecent(_:)))
@@ -189,13 +217,36 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             }
             if !model.recentFiles.isEmpty { menu.addItem(.separator()) }
             menu.addItem(item("Clear Menu", #selector(clearRecent)))
-        } else if menu === outputMenu {
-            buildOutputMenu()
+        } else if menu === outputMenu || menu === statusOutputMenu {
+            buildOutputMenu(menu)
+        } else if menu === statusMenu {
+            buildStatusMenu()
         } else if menu === inputMenu {
             if let status = menu.item(withTag: Self.statusTag) {
                 status.title = "Status: \(model.sessionState.title)"
             }
         }
+    }
+
+    /// Rebuilt each time the menu bar icon's menu opens.
+    private func buildStatusMenu() {
+        let menu = statusMenu
+        menu.removeAllItems()
+        let status = NSMenuItem(title: "Status: \(model.sessionState.title)", action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        menu.addItem(status)
+        menu.addItem(model.isRunning
+                     ? item("Stop", #selector(stopSession))
+                     : item("Start", #selector(startSession)))
+        menu.addItem(.separator())
+        let preset = NSMenuItem(title: "Preset: \(model.documentName)", action: nil, keyEquivalent: "")
+        preset.isEnabled = false
+        menu.addItem(preset)
+        menu.addItem(statusRecentItem)
+        menu.addItem(statusOutputItem)
+        menu.addItem(.separator())
+        menu.addItem(item("Show RB2Midi Window", #selector(showWindow)))
+        menu.addItem(item("Quit RB2Midi", #selector(quitApp)))
     }
 
     // MARK: Validation
@@ -216,6 +267,9 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         case #selector(chooseVelocity(_:)):
             menuItem.state = model.baseVelocity == menuItem.tag ? .on : .off
             return true
+        case #selector(toggleKeepRunning):
+            menuItem.state = model.keepRunningInMenuBar ? .on : .off
+            return true
         case #selector(startSession):
             return !model.isRunning
         case #selector(stopSession):
@@ -232,6 +286,9 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     @objc private func newDocument() { model.newDocument() }
     @objc private func openDocument() { openAction() }
+    @objc private func showWindow() { showWindowAction() }
+    @objc private func quitApp() { NSApp.terminate(nil) }
+    @objc private func toggleKeepRunning() { model.setKeepRunningInMenuBar(!model.keepRunningInMenuBar) }
     @objc private func saveDocument() { model.save() }
     @objc private func saveDocumentAs() { model.saveAs() }
     @objc private func clearRecent() { model.clearRecentFiles() }
@@ -241,6 +298,7 @@ final class MainMenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     @objc private func openRecent(_ sender: NSMenuItem) {
         guard let url = sender.representedObject as? URL else { return }
+        revealForPromptAction()
         model.open(url)
     }
 

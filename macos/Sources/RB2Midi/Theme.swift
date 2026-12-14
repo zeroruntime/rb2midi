@@ -58,7 +58,7 @@ enum Theme {
     }
 
     static func bundledImage(_ name: String) -> NSImage? {
-        guard let url = Bundle.module.url(forResource: name, withExtension: "png") else { return nil }
+        guard let url = AppResources.url(forResource: name, withExtension: "png") else { return nil }
         return NSImage(contentsOf: url)
     }
 
