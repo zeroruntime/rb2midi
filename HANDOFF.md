@@ -1,5 +1,10 @@
 # RB2Midi macOS handoff
 
+> **Superseded in part.** This describes the state before Phases 1-3. For current
+> architecture, test counts and status see [PROGRESS.md](PROGRESS.md),
+> [macos/README.md](macos/README.md) and [the Phase 3 plan](PHASE_3_MAC_APP_PLAN.md).
+> Hardware facts, the timing formula and the runtime invariants below still apply.
+
 Updated: 14 December 2026.
 
 ## Start here

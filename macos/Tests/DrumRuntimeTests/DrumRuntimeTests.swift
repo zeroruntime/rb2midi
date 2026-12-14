@@ -172,6 +172,85 @@ final class MIDIEngineTests: XCTestCase {
         XCTAssertEqual(output.log, [.closed])
         XCTAssertTrue(events.isEmpty)
     }
+
+    // MARK: Live pad edits
+
+    private func livePreset(red: Int = 38, blue: Int = 40, redLength: String = "0.6",
+                            redVolume: String = "1") throws -> DrumPreset {
+        func pad(_ name: String, _ note: Int, length: String = "0.6", volume: String = "1") -> String {
+            "<\(name)><Note1 intValue=\"\(note)\"/><NoteLength1 floatValue=\"\(length)\"/><NoteVolume1 floatValue=\"\(volume)\"/></\(name)>"
+        }
+        let xml = "<Settings>" + pad("RedPad", red, length: redLength, volume: redVolume) + pad("YellowPad", -1)
+            + pad("BluePad", blue) + pad("GreenPad", 42) + "</Settings>"
+        return try DrumPreset.parse(data: Data(xml.utf8))
+    }
+
+    func testLiveVolumeAndLengthEditsAffectOnlyLaterHitsAndKeepOldDeadline() throws {
+        engine.hit(.red, at: 0) // 38 for 1.0 s
+        engine.updatePreset(try livePreset(redLength: "0.28", redVolume: "0.5"))
+        XCTAssertEqual(output.attempted, [on(38)], "volume/length edits must not send anything")
+        engine.poll(at: 0.5)
+        XCTAssertEqual(output.attempted, [on(38)], "old 1.0 s deadline is kept")
+        engine.poll(at: 1.0)
+        XCTAssertEqual(output.attempted, [on(38), off(38)])
+        engine.hit(.red, at: 2)
+        engine.poll(at: 2.201)
+        XCTAssertEqual(output.attempted, [on(38), off(38), on(38, 50)])
+        engine.poll(at: 2.202) // 0.28 -> 0.202 s
+        XCTAssertEqual(output.attempted, [on(38), off(38), on(38, 50), off(38)])
+        XCTAssertEqual(engine.activeNoteNumbers, [])
+    }
+
+    func testLiveNoteChangeSilencesOnlyThatPadsOldPitch() throws {
+        engine.hit(.red, at: 0)
+        engine.hit(.blue, at: 0)
+        engine.updatePreset(try livePreset(red: 50))
+        XCTAssertEqual(output.attempted, [on(38), on(40), off(38)])
+        XCTAssertEqual(engine.activeNoteNumbers, [40])
+        engine.hit(.red, at: 0.1)
+        XCTAssertEqual(output.attempted.last, on(50))
+        engine.poll(at: 1.1)
+        XCTAssertEqual(engine.activeNoteNumbers, [], "no stuck notes")
+    }
+
+    func testLiveDisableSilencesActivePitchAndLaterHitsAreDisabled() throws {
+        engine.hit(.red, at: 0)
+        var pads = try livePreset().pads
+        pads[.red] = PadPreset(note: nil, noteLengthNormalized: 0.6, noteVolume: 1)
+        engine.updatePreset(DrumPreset(pads: pads))
+        XCTAssertEqual(output.attempted, [on(38), off(38)])
+        engine.hit(.red, at: 0.5)
+        XCTAssertEqual(output.attempted, [on(38), off(38)])
+        XCTAssertEqual(events.last, .padDisabled(.red))
+    }
+
+    /// Pitches are tracked per MIDI note: reassigning one pad silences a voice
+    /// that another pad sharing the old pitch started.
+    func testLiveNoteChangeSilencesSharedPitchVoice() throws {
+        try makeEngine(preset: try livePreset(red: 38, blue: 38))
+        engine.hit(.blue, at: 0)
+        engine.updatePreset(try livePreset(red: 50, blue: 38))
+        XCTAssertEqual(output.attempted, [on(38), off(38)])
+        XCTAssertEqual(engine.activeNoteNumbers, [])
+    }
+
+    func testLiveEditSendFailureStopsOnce() throws {
+        engine.hit(.red, at: 0)
+        output.failingAttempts = [1]
+        engine.updatePreset(try livePreset(red: 50))
+        XCTAssertTrue(engine.hasFailed)
+        XCTAssertEqual(stopCount, 1)
+        XCTAssertEqual(engine.preset[.red].note, 50)
+    }
+
+    func testLiveEditAfterCloseStoresPresetWithoutSending() throws {
+        engine.hit(.red, at: 0)
+        engine.silenceAll()
+        engine.close()
+        engine.updatePreset(try livePreset(red: 50))
+        XCTAssertEqual(output.log, [.sent(on(38)), .sent(off(38)), .closed])
+        XCTAssertEqual(engine.preset[.red].note, 50)
+    }
 }
 
 final class DrumSessionTests: XCTestCase {

@@ -179,6 +179,8 @@ private final class CLIEventPrinter {
             print("[\(timestamp())] value type=\(element.type) usagePage=0x\(String(element.usagePage, radix: 16)) usage=0x\(String(element.usage, radix: 16)) cookie=\(element.cookie) reportID=\(element.reportID) value=\(value)")
         case .closeFailed(let status):
             print("close status=\(statusText(status))")
+        case .padsHit:
+            break // activity for the GUI; the CLI prints MIDI hit lines instead
         }
     }
 

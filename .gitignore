@@ -3,3 +3,4 @@
 .swiftpm/
 *.xcuserstate
 xcuserdata/
+.vscode/

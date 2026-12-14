@@ -17,9 +17,9 @@ Each phase needs explicit approval of its plan before implementation starts.
 | # | Phase | Status | Approved | Notes |
 |---|---|---|---|---|
 | 0 | Baseline check and version control | ✅ | 2026-12-14 | git `47c5000`; 19/19 unit tests pass; CoreMIDI test flaky (see below) |
-| 1+2 | Shared runtime service + lossless preset saving | ✅ | 2026-12-14 | 47 tests pass; hardware verified; committed |
-| 3 | GUI app: status, output, preset chooser, pad editor | ⬜ | — | Native SwiftUI, layout inspired by `original_images/` |
-| 4 | Live preset changes and pad test triggers | ⬜ | — | |
+| 1+2 | Shared runtime service + lossless preset saving | ✅ | 2026-12-14 | 47 tests pass; hardware verified; commit `e873f1a` |
+| 3 | GUI app per `PHASE_3_MAC_APP_PLAN.md` | ✅ | 2026-12-14 | 104 tests pass, reviewed, you tested it with the kit and heard audio; committed |
+| 4 | Test-hit buttons, live routing/preset switching | ⬜ | — | Live pad edits already done in Phase 3 |
 | 5 | Menu-bar mode and `.app` packaging | ⬜ | — | |
 | 6 | Velocity range and randomization | ❌ | — | Dropped: not needed |
 | 7 | DAW end-to-end verification and docs | ⬜ | — | |
@@ -45,12 +45,23 @@ Each phase needs explicit approval of its plan before implementation starts.
 - [x] Atomic writes; `newFromDefaults()` template is an exact copy of `defaults.xml`
 - [x] CoreMIDI integration test fixed (wait for connection; compare byte stream). Now 5/5 passing
 
-### Phase 3: GUI app (SwiftUI)
-- [ ] Controller connection status and a live pad-activity indicator
-- [ ] MIDI output picker (virtual `RB2MIDI` or an existing destination), plus channel and base velocity
-- [ ] Preset chooser (open, recent, folder list), Save and Save As
-- [ ] Four-pad editor: note (with name, e.g. D#4), enabled, note length (seconds shown), volume
-- [ ] Unsaved-changes prompt; quitting flushes notes
+### Phase 3: GUI app (SwiftUI). Spec: [PHASE_3_MAC_APP_PLAN.md](PHASE_3_MAC_APP_PLAN.md)
+- [x] Runtime: `NoteScheduler.silence(note:)`, `updatePreset(_:)` live pad edits, `DrumHIDEvent.padsHit`; HID input now scheduled in common run-loop modes (hits keep flowing while menus/dialogs are open)
+- [x] `RB2MidiAppCore`: `AppModel` (document, routing, session lifecycle, Save/Discard/Cancel, restore, recent files), note naming (60 = C3), length conversion, preferences, injectable services
+- [x] `RB2Midi`: AppKit window and menus (File/Channel/Input/Output/Help) hosting custom SwiftUI: header, fixed-velocity panel, note button and piano picker, rotary knobs, four strips with faders and hit lights, session bar and routing popover
+- [x] Tests: 104 total (49 app-core); CoreMIDI test passed 3/3; release build OK; CLI smoke checks pass; no compiler warnings
+- [x] Review: no blocking issues. Fixed: reopening the same file after Save showed stale contents (regression test added); restore banner buttons now disabled while running
+- [x] Visual: screenshots in `docs/screenshots/phase3-*.png` (rendered in-process, because Screen Recording permission is denied for this session)
+- [x] App launches; controller detected ("Controller connected") in a real Start
+- [x] **You tested it with the kit**: all four pads flash and play audibly in your DAW. Blue was silent at first because `myset4b worship with claves.xml` maps it to note 19 (the legacy Kick note), which the instrument has no sound for. Changing it in the app to 36 (C1) made it play. This also confirms that live note edits work.
+- [ ] Not yet confirmed explicitly: a disabled or zero-volume pad still flashes; disable or reassign while sounding; Save As loaded by `drum-monitor`; title, menus and quit prompt
+- [x] Commit authorized by you
+
+Known Phase 3 limitations:
+- Voices are tracked per pitch: if two pads share a note, reassigning one cuts the other's sounding note
+- Not captured visually here: title-bar edited state, menus, popovers and native dialogs
+- Tab-focusing knobs and faders may need macOS Keyboard Navigation enabled; click focus and arrow keys work
+- A test launch left `~/Library/Preferences/RB2Midi.plist` holding only the window position
 
 ### Phase 4: Live changes and test triggers
 - [ ] Apply edits and preset switches while running, with a defined note-flush policy
@@ -84,6 +95,10 @@ Each phase needs explicit approval of its plan before implementation starts.
 | 2026-12-14 | Phase 6 (velocity curves and randomization) dropped |
 | 2026-12-14 | Phases 1 and 2 combined into one plan |
 | 2026-12-14 | Phase 1+2 plan approved; commit to `main` authorized at phase end (no push) |
+| 2026-12-14 | `.vscode/` ignored (editor-generated) |
+| 2026-12-14 | Phase 3 follows the user's `PHASE_3_MAC_APP_PLAN.md`: live pad edits moved from Phase 4 into Phase 3; app restores into Stopped; original-style visuals are acceptance criteria |
+| 2026-12-14 | Phase 3 commit authorized by you after your app test |
+| 2026-12-14 | Silent Blue pad explained: preset note 19 has no sound in the instrument; remapped to 36 in the app (not yet saved to a file) |
 
 ## Session log
 
@@ -92,3 +107,4 @@ Each phase needs explicit approval of its plan before implementation starts.
 | 2026-12-14 | — | Read handoff; drafted phases and this tracker | n/a |
 | 2026-12-14 | 0 | git init + initial commit; baseline tests | 19/19 unit pass; CoreMIDI test 2/7 pass (flaky test) |
 | 2026-12-14 | 1+2 | `DrumRuntime` extraction; `PresetDocument`; CoreMIDI test fix | 47 tests (1 gated skip) pass; CoreMIDI 5/5; 6 CLI smoke checks; live pad check |
+| 2026-12-14 | 3 | Runtime live-edit APIs (direct), app (complex-implementer), review (code-reviewer), validation (code-validator), review fixes (direct) | 104 tests pass; CoreMIDI 3/3; release build; CLI smoke; launch check; hardware checks pending |

@@ -6,6 +6,29 @@ diagnostic: it prints input element metadata, changed raw reports, and changed
 element values. MIDI mode creates a CoreMIDI source or sends to an existing
 MIDI destination; it does not send USB output or generate audio.
 
+## Mac app (RB2Midi)
+
+From the repository root:
+
+```sh
+swift run --package-path macos RB2Midi
+```
+
+- One window styled after the original RB2Midi: selected-pad header, note
+  picker (MIDI 60 = C3), rotary Volume and Length knobs, a fixed-velocity
+  panel, and four pad strips with hit lights and volume faders.
+- File menu: New (from the defaults template), Open, Open Recent, Save and
+  Save As. Saving only changes the edited values and keeps every other byte
+  of the XML. You're asked to Save, Discard or Cancel before losing edits.
+- Pad edits apply live while running. Changing or disabling a pad's note
+  silences its old note first. The output, channel, base velocity and preset
+  switching are locked while running.
+- Starts Stopped and restores the last preset, output, channel, velocity and
+  selected pad.
+- Launched from Terminal it uses Terminal's Input Monitoring permission. If
+  access is denied, the window explains what to allow. Tested only on Intel
+  macOS 15.7.5.
+
 ## Build and monitor
 
 ```sh
@@ -83,6 +106,9 @@ identify Wii `1bad:0005` as RB1 and `1bad:3110` as RB2 and later.
 
 ## Code layout
 
+- `RB2MidiAppCore`: app state, document flows, session coordination,
+  preferences and note naming (unit-tested without hardware).
+- `RB2Midi`: the AppKit window and menus hosting the SwiftUI interface.
 - `DrumCore`: decoding, preset loading, `PresetDocument` (lossless editing and
   saving: only the edited `Note1`/`NoteLength1`/`NoteVolume1` values change,
   every other byte of the XML is kept), note scheduling, CoreMIDI output.
@@ -94,8 +120,9 @@ identify Wii `1bad:0005` as RB1 and `1bad:3110` as RB2 and later.
 ## Tests
 
 Unit suites: `Tests/DrumCoreTests` (decoder, presets, `PresetDocument`,
-scheduler, delivery) and `Tests/DrumRuntimeTests` (engine, session shutdown
-order, device selection). Run all with `swift test --package-path macos`.
+scheduler, delivery), `Tests/DrumRuntimeTests` (engine, live edits, session
+shutdown order, device selection) and `Tests/RB2MidiAppCoreTests` (app state,
+documents, sessions, preferences, note naming). Run all with `swift test --package-path macos`.
 `CoreMIDIIntegrationTests.swift` is gated; to verify delivery from a virtual
 source into a live CoreMIDI receiver, run:
 

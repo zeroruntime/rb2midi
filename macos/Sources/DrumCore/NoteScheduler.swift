@@ -92,6 +92,13 @@ public struct NoteScheduler: Sendable {
         return events
     }
 
+    /// Ends one pitch early (live note reassignment). Returns its note-off if
+    /// it was active, otherwise nothing. Other deadlines are unaffected.
+    public mutating func silence(note: Int) -> [ScheduledMIDIEvent] {
+        guard (0...127).contains(note), activeNotes.removeValue(forKey: UInt8(note)) != nil else { return [] }
+        return [event(.noteOff, note: UInt8(note), velocity: 0)]
+    }
+
     public var activeNoteNumbers: Set<UInt8> { Set(activeNotes.keys) }
 
     private func event(_ kind: MIDIEventKind, note: UInt8, velocity: UInt8) -> ScheduledMIDIEvent {

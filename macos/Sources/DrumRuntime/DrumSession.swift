@@ -78,6 +78,11 @@ public final class DrumSession {
         engine?.close()
     }
 
+    /// Live pad edits; see `MIDIEngine.updatePreset(_:)`. No-op in diagnostic mode.
+    public func updatePreset(_ preset: DrumPreset) {
+        engine?.updatePreset(preset)
+    }
+
     /// Sends note-offs that are due according to the session clock.
     public func poll() {
         engine?.poll(at: clock())

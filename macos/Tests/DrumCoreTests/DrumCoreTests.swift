@@ -150,6 +150,18 @@ final class DrumPresetTests: XCTestCase {
 }
 
 final class NoteSchedulerTests: XCTestCase {
+    func testSilenceNoteEndsOnlyThatActivePitch() throws {
+        var scheduler = try NoteScheduler(channel: 10)
+        _ = try scheduler.trigger(note: 38, velocity: 100, duration: 1, at: 0)
+        _ = try scheduler.trigger(note: 40, velocity: 100, duration: 1, at: 0)
+        XCTAssertEqual(scheduler.silence(note: 38),
+                       [ScheduledMIDIEvent(kind: .noteOff, channel: 10, note: 38, velocity: 0)])
+        XCTAssertEqual(scheduler.silence(note: 38), [])
+        XCTAssertEqual(scheduler.silence(note: 200), [])
+        XCTAssertEqual(scheduler.activeNoteNumbers, [40])
+        XCTAssertEqual(scheduler.advance(to: 1).map(\.note), [40])
+    }
+
     func testSupportsSimultaneousNotesAndDifferentLengths() throws {
         var scheduler = try NoteScheduler(channel: 10)
         XCTAssertEqual(try scheduler.trigger(note: 60, velocity: 100, duration: 0.2, at: 1), [on(60, 100)])

@@ -22,7 +22,7 @@ public enum MIDIEngineEvent {
 /// Turns pad hits into scheduled MIDI on one output. All methods must be
 /// called on the main thread; timestamps must come from a monotonic clock.
 public final class MIDIEngine {
-    public let preset: DrumPreset
+    public private(set) var preset: DrumPreset
     public let baseVelocity: Int
     public var eventHandler: ((MIDIEngineEvent) -> Void)?
     /// Called once, after the first `.outputFailed` event.
@@ -76,6 +76,27 @@ public final class MIDIEngine {
         } catch {
             reportOutputFailure(error)
         }
+    }
+
+    /// Live pad edit: later hits use `newPreset`. A pad whose note changed or was
+    /// disabled has its previous pitch silenced first; volume and length edits
+    /// leave sounding notes and their deadlines alone. Pitches are tracked per
+    /// MIDI note, so if another pad shares the old pitch, that shared voice is
+    /// silenced too. After `close()` the preset is stored but nothing is sent.
+    public func updatePreset(_ newPreset: DrumPreset) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let oldPreset = preset
+        preset = newPreset
+        guard !isClosed else { return }
+        var events: [ScheduledMIDIEvent] = []
+        var silenced = Set<Int>()
+        for pad in DrumPad.allCases {
+            guard let oldNote = oldPreset[pad].note,
+                  oldNote != newPreset[pad].note,
+                  silenced.insert(oldNote).inserted else { continue }
+            events += scheduler.silence(note: oldNote)
+        }
+        send(events)
     }
 
     /// Sends note-offs whose deadline is at or before `timestamp`.

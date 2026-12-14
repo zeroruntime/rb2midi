@@ -44,6 +44,9 @@ public enum DrumHIDEvent {
     /// Diagnostic mode only: an element value that differs from its previous value.
     case elementValueChanged(DrumHIDElementInfo, value: Int)
     case closeFailed(status: IOReturn)
+    /// MIDI mode: pads decoded from the selected controller, emitted before
+    /// MIDI handling, so disabled or silent pads still report activity.
+    case padsHit([DrumPad])
 }
 
 public struct DrumHIDSummary: Equatable, Sendable {
@@ -117,7 +120,7 @@ public final class DrumHIDInput {
 
     deinit {
         if let scheduledRunLoop {
-            IOHIDManagerUnscheduleFromRunLoop(manager, scheduledRunLoop, CFRunLoopMode.defaultMode.rawValue)
+            IOHIDManagerUnscheduleFromRunLoop(manager, scheduledRunLoop, CFRunLoopMode.commonModes.rawValue)
         }
         if managerOpened { IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone)) }
     }
@@ -161,7 +164,7 @@ public final class DrumHIDInput {
         }, context)
 
         let runLoop = CFRunLoopGetCurrent()!
-        IOHIDManagerScheduleWithRunLoop(manager, runLoop, CFRunLoopMode.defaultMode.rawValue)
+        IOHIDManagerScheduleWithRunLoop(manager, runLoop, CFRunLoopMode.commonModes.rawValue)
         scheduledRunLoop = runLoop
         let status = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         managerOpened = status == kIOReturnSuccess
@@ -172,7 +175,7 @@ public final class DrumHIDInput {
     public func stop() {
         dispatchPrecondition(condition: .onQueue(.main))
         if let scheduledRunLoop {
-            IOHIDManagerUnscheduleFromRunLoop(manager, scheduledRunLoop, CFRunLoopMode.defaultMode.rawValue)
+            IOHIDManagerUnscheduleFromRunLoop(manager, scheduledRunLoop, CFRunLoopMode.commonModes.rawValue)
             self.scheduledRunLoop = nil
         }
         if managerOpened {
@@ -233,6 +236,7 @@ public final class DrumHIDInput {
         if let engine {
             guard selection.accepts(key) else { return }
             let hits = midiDecoder.consume(reportID: reportID, bytes: Array(bytes))
+            if !hits.isEmpty { eventHandler?(.padsHit(hits)) }
             for pad in hits { engine.hit(pad, at: clock()) }
             return
         }
